@@ -294,11 +294,31 @@
     vertical-align: middle;
   }
 
+  .price-table thead th:first-child,
+  .price-table tbody td:first-child {
+    padding-left: var(--space-md);
+  }
+
+  .price-table thead th:last-child,
+  .price-table tbody td:last-child {
+    padding-right: var(--space-md);
+  }
+
   @media (max-width: 40rem) {
     .price-table thead th,
     .price-table tbody td {
       padding: var(--space-sm) var(--space-xs);
       font-size: var(--text-xs);
+    }
+
+    .price-table thead th:first-child,
+    .price-table tbody td:first-child {
+      padding-left: var(--space-md);
+    }
+
+    .price-table thead th:last-child,
+    .price-table tbody td:last-child {
+      padding-right: var(--space-md);
     }
   }
 
