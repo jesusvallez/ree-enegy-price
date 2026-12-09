@@ -4,7 +4,7 @@
 <section
   id="price-advice"
   aria-label="Recomendación de consumo"
-  class="advice-banner advice-banner--moderate mt-4 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+  class="advice-banner advice-banner--moderate mt-4 flex flex-col gap-4 p-4 lg:flex-row lg:items-center lg:justify-between"
   hidden
 >
   <div class="flex items-start gap-3">
@@ -19,6 +19,58 @@
         </p>
       </div>
       <p id="price-advice-detail" class="mt-1 text-xs text-muted"></p>
+      <p id="reminder-feedback" class="mt-1 text-xs text-tariff-llano-ink" hidden></p>
     </div>
+  </div>
+
+  <div id="price-advice-actions" class="flex shrink-0 flex-wrap items-center gap-2 pl-5.5 lg:pl-0" hidden>
+    <button
+      type="button"
+      id="reminder-notify"
+      class="btn px-3 text-xs"
+      aria-pressed="false"
+      title="Activar notificación del navegador al empezar el tramo"
+    >
+      <svg
+        aria-hidden="true"
+        focusable="false"
+        viewBox="0 0 24 24"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="square"
+      >
+        <path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"></path>
+        <path d="M9 17v1a3 3 0 0 0 6 0v-1"></path>
+      </svg>
+      <span id="reminder-notify-label">Avísame a las --:--</span>
+    </button>
+
+    <button
+      type="button"
+      id="reminder-ics"
+      class="btn px-3 text-xs"
+      title="Descargar evento .ics para tu calendario (aviso 5 min antes)"
+    >
+      <svg
+        aria-hidden="true"
+        focusable="false"
+        viewBox="0 0 24 24"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="square"
+      >
+        <path d="M4 7h16v13H4z"></path>
+        <path d="M16 3v4"></path>
+        <path d="M8 3v4"></path>
+        <path d="M4 11h16"></path>
+      </svg>
+      <span>Calendario</span>
+    </button>
   </div>
 </section>

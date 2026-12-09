@@ -30,6 +30,17 @@ import {
   getChartGridWidth,
   getColors,
 } from './chart-generator'
+import {
+  createReminderTarget,
+  downloadReminderIcs,
+  isNotificationSupported,
+  isSameReminder,
+  playReminderChime,
+  readStoredReminder,
+  saveStoredReminder,
+  triggerBrowserReminderNotification,
+  type WindowReminderTarget,
+} from './reminders'
 import { buildPriceTableFragment } from './table-generator'
 
 export interface AppElements {
@@ -57,6 +68,11 @@ export interface AppElements {
   readonly adviceBadge: HTMLElement | null
   readonly adviceHeadline: HTMLElement | null
   readonly adviceDetail: HTMLElement | null
+  readonly adviceActions: HTMLElement | null
+  readonly reminderNotifyBtn: HTMLButtonElement | null
+  readonly reminderNotifyLabel: HTMLElement | null
+  readonly reminderIcsBtn: HTMLButtonElement | null
+  readonly reminderFeedback: HTMLElement | null
   readonly bestWindowRange: HTMLElement | null
   readonly bestWindowPrice: HTMLElement | null
   readonly bestWindowButtons: NodeListOf<HTMLButtonElement>
@@ -131,10 +147,71 @@ export const syncDateControls = (elements: AppElements, state: Readonly<AppState
   }
 }
 
+const getActiveReminderTarget = (activeData: ChartData, state: Readonly<AppState>): WindowReminderTarget | null => {
+  const slots = activeData.pricesByHour
+  if (!slots.length) return null
+
+  const isToday = state.selectedDateKey === state.todayKey
+  const isTomorrow = state.selectedDateKey > state.todayKey
+  if (!isToday && !isTomorrow) return null
+
+  const currentSlotIndex = isToday ? findCurrentSlotIndex(slots, Date.now(), state.timeZone) : 0
+  const bestWindow = findBestWindow(slots, state.windowDuration, isToday ? currentSlotIndex : 0)
+  if (!bestWindow) return null
+
+  const startSlot = slots[bestWindow.startIndex]
+  const endSlot = slots[bestWindow.endIndex]
+  if (!startSlot || !endSlot) return null
+
+  // Only offer reminders for windows that haven't started yet
+  if (startSlot.timestamp <= Date.now()) return null
+
+  return createReminderTarget({
+    dateKey: state.selectedDateKey,
+    startTimestamp: startSlot.timestamp,
+    endSlotTimestamp: endSlot.timestamp,
+    rangeLabel: bestWindow.rangeLabel,
+    startHour: bestWindow.startHour,
+    avgPrice: bestWindow.avgPrice,
+    durationHours: state.windowDuration,
+    tzLabel: getTimezoneLabel(state.timeZone),
+    timeZone: state.timeZone,
+  })
+}
+
+const syncReminderControls = (
+  elements: AppElements,
+  target: WindowReminderTarget | null,
+  armedReminder: WindowReminderTarget | null,
+): void => {
+  if (!elements.adviceActions) return
+
+  if (!target) {
+    elements.adviceActions.setAttribute('hidden', '')
+    return
+  }
+
+  elements.adviceActions.removeAttribute('hidden')
+
+  const isArmed = isSameReminder(target, armedReminder)
+  if (elements.reminderNotifyBtn) {
+    elements.reminderNotifyBtn.setAttribute('aria-pressed', String(isArmed))
+    elements.reminderNotifyBtn.title = isArmed
+      ? 'Cancelar aviso del navegador'
+      : `Activar notificación del navegador a las ${target.notifyTimeLabel}${target.isEarlyLead ? ' (5 min antes)' : ''}`
+  }
+  if (elements.reminderNotifyLabel) {
+    elements.reminderNotifyLabel.textContent = isArmed
+      ? `Aviso activo · ${target.notifyTimeLabel}`
+      : `Avísame a las ${target.notifyTimeLabel}`
+  }
+}
+
 export const updateSummaryAndWindow = (
   elements: AppElements,
   activeData: ChartData,
   state: Readonly<AppState>,
+  armedReminder: WindowReminderTarget | null = readStoredReminder(),
 ): readonly number[] => {
   const slots = activeData.pricesByHour
   if (!slots.length) return []
@@ -248,8 +325,11 @@ export const updateSummaryAndWindow = (
       if (elements.adviceDetail) {
         elements.adviceDetail.textContent = advice.detail
       }
+      elements.reminderFeedback?.setAttribute('hidden', '')
     }
   }
+
+  syncReminderControls(elements, getActiveReminderTarget(activeData, state), armedReminder)
 
   if (bestWindow) {
     if (elements.bestWindowRange) {
@@ -358,9 +438,88 @@ export const bindAppEvents = (
   const { signal } = controller
   let pendingDateFetch: AbortController | null = null
   let hourTimerId: number | null = null
+  let reminderTimerId: number | null = null
   let lastTomorrowRetryMs = 0
+  let armedReminder: WindowReminderTarget | null = readStoredReminder()
+  const baseDocumentTitle = document.title
 
   const getActiveData = (): ChartData | undefined => priceCache.get(state.selectedDateKey)
+
+  const setReminderFeedback = (message: string | null): void => {
+    if (!elements.reminderFeedback) return
+    if (!message) {
+      elements.reminderFeedback.textContent = ''
+      elements.reminderFeedback.setAttribute('hidden', '')
+    } else {
+      elements.reminderFeedback.textContent = message
+      elements.reminderFeedback.removeAttribute('hidden')
+    }
+  }
+
+  const clearReminderTimer = (): void => {
+    if (reminderTimerId !== null) {
+      window.clearTimeout(reminderTimerId)
+      reminderTimerId = null
+    }
+  }
+
+  const fireArmedReminder = (target: WindowReminderTarget): void => {
+    clearReminderTimer()
+    armedReminder = null
+    saveStoredReminder(null)
+
+    const message = target.isEarlyLead
+      ? `Aviso: en 5 min empieza tu tramo barato (${target.rangeLabel} ${target.tzLabel}).`
+      : `Aviso: empieza tu tramo barato (${target.rangeLabel} ${target.tzLabel}).`
+
+    triggerBrowserReminderNotification(target)
+    playReminderChime()
+    setReminderFeedback(message)
+    announce(message)
+
+    if (document.visibilityState !== 'visible') {
+      document.title = `Tramo barato (${target.startTimeLabel}) · ${baseDocumentTitle}`
+    }
+
+    const currentData = getActiveData()
+    if (currentData) {
+      syncReminderControls(elements, getActiveReminderTarget(currentData, state), null)
+    }
+  }
+
+  const scheduleArmedReminder = (target: WindowReminderTarget | null): void => {
+    clearReminderTimer()
+    armedReminder = target
+    saveStoredReminder(target)
+
+    const activeData = getActiveData()
+    if (activeData) {
+      syncReminderControls(elements, getActiveReminderTarget(activeData, state), armedReminder)
+    }
+
+    if (!target || signal.aborted) return
+
+    const delayMs = target.notifyTimestamp - Date.now()
+    if (delayMs <= 0) {
+      // Fire immediately if we just crossed the threshold (within 5 min grace window)
+      if (Date.now() <= target.startTimestamp + 60_000) {
+        fireArmedReminder(target)
+      } else {
+        armedReminder = null
+        saveStoredReminder(null)
+      }
+      return
+    }
+
+    reminderTimerId = window.setTimeout(() => {
+      reminderTimerId = null
+      fireArmedReminder(target)
+    }, delayMs)
+  }
+
+  if (armedReminder) {
+    scheduleArmedReminder(armedReminder)
+  }
 
   const getCurrentTodaySlotIndex = (): number => {
     const todayData = priceCache.get(state.todayKey)
@@ -389,7 +548,7 @@ export const bindAppEvents = (
     const activeData = getActiveData()
     if (!activeData) return
 
-    const bestWindowIndices = updateSummaryAndWindow(elements, activeData, state)
+    const bestWindowIndices = updateSummaryAndWindow(elements, activeData, state, armedReminder)
     lastBestWindowIndices = bestWindowIndices
     renderTableOnly(elements, activeData, state, bestWindowIndices)
 
@@ -404,7 +563,7 @@ export const bindAppEvents = (
 
     const isToday = state.selectedDateKey === state.todayKey
     const colors = getColors({ darkMode: isDarkModeActive() })
-    const bestWindowIndices = updateSummaryAndWindow(elements, activeData, state)
+    const bestWindowIndices = updateSummaryAndWindow(elements, activeData, state, armedReminder)
     lastBestWindowIndices = bestWindowIndices
     renderChartOnly(chart, activeData, isToday, colors, state.timeZone, bestWindowIndices)
     renderTableOnly(elements, activeData, state, bestWindowIndices)
@@ -515,6 +674,76 @@ export const bindAppEvents = (
     { signal },
   )
 
+  // Cheap-window reminder: browser notification toggle
+  elements.reminderNotifyBtn?.addEventListener(
+    'click',
+    () => {
+      const activeData = getActiveData()
+      if (!activeData) return
+
+      const target = getActiveReminderTarget(activeData, state)
+      if (!target) return
+
+      // Cancel if already armed for this exact window
+      if (isSameReminder(target, armedReminder)) {
+        scheduleArmedReminder(null)
+        setReminderFeedback(null)
+        announce(`Aviso de las ${target.notifyTimeLabel} cancelado.`)
+        return
+      }
+
+      if (!isNotificationSupported()) {
+        setReminderFeedback('Este navegador no admite notificaciones. Usa el botón Calendario (.ics).')
+        return
+      }
+
+      const arm = (): void => {
+        scheduleArmedReminder(target)
+        setReminderFeedback(
+          `Aviso activado para las ${target.notifyTimeLabel} ${target.tzLabel}${target.isEarlyLead ? ' (5 min antes)' : ''} · mantén la pestaña abierta o usa Calendario.`,
+        )
+        announce(`Aviso activado para las ${target.notifyTimeLabel}.`)
+      }
+
+      if (Notification.permission === 'granted') {
+        arm()
+        return
+      }
+
+      if (Notification.permission === 'denied') {
+        setReminderFeedback('Notificaciones bloqueadas en el navegador. Usa el botón Calendario (.ics).')
+        return
+      }
+
+      void Notification.requestPermission().then((permission) => {
+        if (signal.aborted) return
+        if (permission === 'granted') {
+          arm()
+        } else {
+          setReminderFeedback('Permiso de notificaciones denegado. Puedes añadir el aviso con el botón Calendario.')
+        }
+      })
+    },
+    { signal },
+  )
+
+  // Cheap-window reminder: download .ics calendar file
+  elements.reminderIcsBtn?.addEventListener(
+    'click',
+    () => {
+      const activeData = getActiveData()
+      if (!activeData) return
+
+      const target = getActiveReminderTarget(activeData, state)
+      if (!target) return
+
+      downloadReminderIcs(target)
+      setReminderFeedback(`Evento .ics descargado para ${target.rangeLabel} ${target.tzLabel} (aviso 5 min antes).`)
+      announce(`Recordatorio de calendario descargado para las ${target.startTimeLabel}.`)
+    },
+    { signal },
+  )
+
   // Geo zone selector change
   elements.geoZoneSelect?.addEventListener(
     'change',
@@ -592,6 +821,12 @@ export const bindAppEvents = (
     'visibilitychange',
     () => {
       if (document.visibilityState === 'visible') {
+        if (document.title !== baseDocumentTitle) {
+          document.title = baseDocumentTitle
+        }
+        if (armedReminder && armedReminder.notifyTimestamp <= Date.now()) {
+          fireArmedReminder(armedReminder)
+        }
         checkClockRollover()
         scheduleNextHourTick()
       }
@@ -648,6 +883,7 @@ export const bindAppEvents = (
         window.clearTimeout(resizeTimerId)
         resizeTimerId = null
       }
+      clearReminderTimer()
       chartResizeObserver?.disconnect()
       chartResizeObserver = null
     },
