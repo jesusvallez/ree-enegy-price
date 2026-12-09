@@ -4,6 +4,7 @@ import DateNavigator from '~/components/DateNavigator.astro'
 import EnergyTable from '~/components/EnergyTable.astro'
 import Footer from '~/components/Footer.astro'
 import LightSchedule from '~/components/LightSchedule.astro'
+import PriceAdvice from '~/components/PriceAdvice.astro'
 import PriceChart from '~/components/PriceChart.astro'
 import SummaryRail from '~/components/SummaryRail.astro'
 import TopBar from '~/components/TopBar.astro'
@@ -39,6 +40,8 @@ import Layout from '~/layouts/Layout.astro'
     </section>
 
     <SummaryRail />
+
+    <PriceAdvice />
 
     <PriceChart />
 
@@ -119,6 +122,11 @@ import Layout from '~/layouts/Layout.astro'
     summaryMaxMeta: $<HTMLElement>('#summary-max-meta'),
     summaryAvgPrice: $<HTMLElement>('#summary-avg-price'),
     summaryAvgMeta: $<HTMLElement>('#summary-avg-meta'),
+    adviceBanner: $<HTMLElement>('#price-advice'),
+    adviceSwatch: $<HTMLElement>('#price-advice-swatch'),
+    adviceBadge: $<HTMLElement>('#price-advice-badge'),
+    adviceHeadline: $<HTMLElement>('#price-advice-headline'),
+    adviceDetail: $<HTMLElement>('#price-advice-detail'),
     bestWindowRange: $<HTMLElement>('#best-window-range'),
     bestWindowPrice: $<HTMLElement>('#best-window-price'),
     bestWindowButtons: document.querySelectorAll<HTMLButtonElement>('[data-window-hours]'),

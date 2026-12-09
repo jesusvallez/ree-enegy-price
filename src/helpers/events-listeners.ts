@@ -1,6 +1,7 @@
-import type { ChartData, Colors, GeoZone, ThemeMode, WindowDuration } from '~/@types'
+import type { AdviceLevel, ChartData, Colors, GeoZone, ThemeMode, WindowDuration } from '~/@types'
 import {
   addDaysToDateKey,
+  computePriceAdvice,
   findBestWindow,
   findCurrentSlotIndex,
   formatHumanDate,
@@ -51,6 +52,11 @@ export interface AppElements {
   readonly summaryMaxMeta: HTMLElement | null
   readonly summaryAvgPrice: HTMLElement | null
   readonly summaryAvgMeta: HTMLElement | null
+  readonly adviceBanner: HTMLElement | null
+  readonly adviceSwatch: HTMLElement | null
+  readonly adviceBadge: HTMLElement | null
+  readonly adviceHeadline: HTMLElement | null
+  readonly adviceDetail: HTMLElement | null
   readonly bestWindowRange: HTMLElement | null
   readonly bestWindowPrice: HTMLElement | null
   readonly bestWindowButtons: NodeListOf<HTMLButtonElement>
@@ -204,6 +210,46 @@ export const updateSummaryAndWindow = (
 
   const startFromIndex = isToday ? currentSlotIndex : 0
   const bestWindow = findBestWindow(slots, state.windowDuration, startFromIndex)
+
+  const advice = computePriceAdvice({
+    slots,
+    avgPrice: activeData.avgPrice,
+    bestWindow,
+    currentSlotIndex,
+    windowDuration: state.windowDuration,
+    isToday,
+    isTomorrow,
+    tzLabel: tz,
+  })
+
+  if (elements.adviceBanner) {
+    if (!advice) {
+      elements.adviceBanner.setAttribute('hidden', '')
+    } else {
+      const swatchByLevel: Record<AdviceLevel, string> = {
+        good: 'tariff-swatch--valle',
+        moderate: 'tariff-swatch--llano',
+        high: 'tariff-swatch--punta',
+      }
+
+      elements.adviceBanner.removeAttribute('hidden')
+      elements.adviceBanner.classList.remove('advice-banner--good', 'advice-banner--moderate', 'advice-banner--high')
+      elements.adviceBanner.classList.add(`advice-banner--${advice.level}`)
+
+      if (elements.adviceSwatch) {
+        elements.adviceSwatch.className = `tariff-swatch ${swatchByLevel[advice.level]} mt-1.5`
+      }
+      if (elements.adviceBadge) {
+        elements.adviceBadge.textContent = advice.badge
+      }
+      if (elements.adviceHeadline) {
+        elements.adviceHeadline.textContent = advice.headline
+      }
+      if (elements.adviceDetail) {
+        elements.adviceDetail.textContent = advice.detail
+      }
+    }
+  }
 
   if (bestWindow) {
     if (elements.bestWindowRange) {

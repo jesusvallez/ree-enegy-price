@@ -4,6 +4,7 @@ import type {
   GeoZoneConfig,
   HourlyPrice,
   Included,
+  PriceAdvice,
   PriceByHour,
   REE,
   TariffPeriod,
@@ -334,6 +335,118 @@ export const findBestWindow = (
     rangeLabel: formatSlotWindowRange(startSlot, endSlot),
     avgPrice: bestAvg,
     indices,
+  }
+}
+
+/**
+ * Computes actionable traffic-light status and savings advice for today or tomorrow
+ */
+export const computePriceAdvice = ({
+  slots,
+  avgPrice,
+  bestWindow,
+  currentSlotIndex,
+  windowDuration,
+  isToday,
+  isTomorrow,
+  tzLabel,
+}: {
+  readonly slots: readonly PriceByHour[]
+  readonly avgPrice: number
+  readonly bestWindow: BestWindow | null
+  readonly currentSlotIndex: number
+  readonly windowDuration: WindowDuration
+  readonly isToday: boolean
+  readonly isTomorrow: boolean
+  readonly tzLabel: string
+}): PriceAdvice | null => {
+  if (!slots.length || (!isToday && !isTomorrow)) return null
+
+  if (isTomorrow) {
+    if (!bestWindow) return null
+    const dropVsAvg = avgPrice > 0 ? Math.round(((avgPrice - bestWindow.avgPrice) / avgPrice) * 100) : 0
+
+    return {
+      level: 'good',
+      badge: 'Mañana',
+      headline: `Mejor tramo (${windowDuration} h): ${bestWindow.rangeLabel} ${tzLabel}`,
+      detail:
+        dropVsAvg > 3
+          ? `${formatPriceEurKwh(bestWindow.avgPrice)} de media, un ${dropVsAvg}% por debajo del promedio de mañana.`
+          : `${formatPriceEurKwh(bestWindow.avgPrice)} de media frente a los ${formatPriceEurKwh(avgPrice)} del día.`,
+    }
+  }
+
+  const currentSlot = slots[currentSlotIndex]
+  if (!currentSlot) return null
+
+  const vsAvgPct = avgPrice > 0 ? Math.round(((currentSlot.price - avgPrice) / avgPrice) * 100) : 0
+  const hasFutureBest = bestWindow !== null && bestWindow.startIndex > currentSlotIndex
+  const hoursToWait = hasFutureBest ? bestWindow.startIndex - currentSlotIndex : 0
+  const dropPct =
+    hasFutureBest && currentSlot.price > 0
+      ? Math.round(((currentSlot.price - bestWindow.avgPrice) / currentSlot.price) * 100)
+      : 0
+  const bestStartTime = hasFutureBest ? `${String(bestWindow.startHour).padStart(2, '0')}:00` : ''
+  const isInsideBest = bestWindow !== null && bestWindow.indices.includes(currentSlotIndex)
+
+  // Green: currently in the best window, at a daily minimum, or significantly cheaper than average with no big drop ahead
+  if (isInsideBest || (dropPct < 10 && (currentSlot.isMin || vsAvgPct <= -10))) {
+    const headline =
+      isInsideBest && bestWindow.indices.length > 1
+        ? `Buen momento: estás en el mejor tramo (${bestWindow.rangeLabel})`
+        : 'Buen momento para consumir ahora'
+
+    const detail =
+      vsAvgPct <= -3
+        ? `Ahora está un ${Math.abs(vsAvgPct)}% por debajo de la media del día (${formatPriceEurKwh(avgPrice)}).`
+        : `Es la franja más económica disponible en lo que queda de día (${formatPriceEurKwh(currentSlot.price)}).`
+
+    return {
+      level: 'good',
+      badge: 'Barato',
+      headline,
+      detail,
+    }
+  }
+
+  // Red: expensive right now OR a meaningful drop (>= 20%) is coming later today
+  if (currentSlot.isMax || vsAvgPct >= 15 || dropPct >= 20) {
+    if (hasFutureBest && dropPct >= 10) {
+      return {
+        level: 'high',
+        badge: 'Espera',
+        headline: `Espera ${hoursToWait} h: a las ${bestStartTime} baja un ${dropPct}%`,
+        detail: `Mejor tramo de ${windowDuration} h (${bestWindow.rangeLabel} ${tzLabel}) a ${formatPriceEurKwh(bestWindow.avgPrice)} de media frente a los ${formatPriceEurKwh(currentSlot.price)} actuales.`,
+      }
+    }
+
+    return {
+      level: 'high',
+      badge: 'Caro',
+      headline: 'Precio alto en esta franja',
+      detail:
+        vsAvgPct > 0
+          ? `Un ${vsAvgPct}% por encima de la media de hoy (${formatPriceEurKwh(avgPrice)}). Si puedes, aplaza el consumo.`
+          : `Conviene limitar consumos intensivos en esta hora (${formatPriceEurKwh(currentSlot.price)}).`,
+    }
+  }
+
+  // Amber: moderate price, possibly a modest saving later
+  if (hasFutureBest && dropPct >= 8) {
+    return {
+      level: 'moderate',
+      badge: 'Moderado',
+      headline: `Precio moderado · Espera ${hoursToWait} h para ahorrar un ${dropPct}%`,
+      detail: `A las ${bestStartTime} empieza el mejor tramo de ${windowDuration} h (${bestWindow.rangeLabel} ${tzLabel}) a ${formatPriceEurKwh(bestWindow.avgPrice)} de media.`,
+    }
+  }
+
+  return {
+    level: 'moderate',
+    badge: 'Normal',
+    headline: 'Precio en torno a la media del día',
+    detail: `${formatPriceEurKwh(currentSlot.price)} ahora frente a ${formatPriceEurKwh(avgPrice)} de media hoy.`,
   }
 }
 

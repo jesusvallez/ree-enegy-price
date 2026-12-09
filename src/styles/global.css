@@ -321,6 +321,25 @@
     white-space: nowrap;
   }
 
+  /* Traffic-light instant advice banner */
+  .advice-banner {
+    border: var(--rule-hair) solid var(--color-rule);
+    border-left-width: 3px;
+    background: var(--color-paper-2);
+  }
+
+  .advice-banner--good {
+    border-left-color: var(--color-tariff-valle);
+  }
+
+  .advice-banner--moderate {
+    border-left-color: var(--color-tariff-llano);
+  }
+
+  .advice-banner--high {
+    border-left-color: var(--color-tariff-punta);
+  }
+
   /* Table */
   .price-table {
     width: 100%;

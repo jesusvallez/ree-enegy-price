@@ -56,6 +56,15 @@ export interface PriceByHour extends HourlyPrice {
   readonly isMin: boolean
 }
 
+export type AdviceLevel = 'good' | 'moderate' | 'high'
+
+export interface PriceAdvice {
+  readonly level: AdviceLevel
+  readonly badge: string
+  readonly headline: string
+  readonly detail: string
+}
+
 export interface BestWindow {
   readonly startIndex: number
   readonly endIndex: number
