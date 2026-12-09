@@ -1,5 +1,13 @@
+---
+import type { HTMLAttributes } from 'astro/types'
+
+type Props = HTMLAttributes<'svg'>
+---
+
 <svg
   {...Astro.props}
+  aria-hidden="true"
+  focusable="false"
   viewBox="0 0 14 14"
   stroke-width="1"
   stroke="currentColor"

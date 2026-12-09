@@ -1,0 +1,47 @@
+---
+---
+
+<section
+  aria-label="Resumen de precios del día"
+  class="mt-8 grid grid-cols-1 border border-rule bg-paper-2 sm:grid-cols-2 lg:grid-cols-4"
+>
+  <div class="border-b border-rule p-5 sm:border-r lg:border-b-0">
+    <p class="text-sm text-muted">Precio actual</p>
+    <p id="summary-current-price" class="measure mt-2 text-2xl font-medium text-ink">
+      --- €/kWh
+    </p>
+    <p id="summary-current-meta" class="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-2">
+      Calculando tramo actual…
+    </p>
+  </div>
+
+  <div class="border-b border-rule p-5 lg:border-r lg:border-b-0">
+    <p class="text-sm text-muted">Hora más barata</p>
+    <p id="summary-min-price" class="measure mt-2 text-2xl font-medium text-tariff-valle-ink">
+      --- €/kWh
+    </p>
+    <p id="summary-min-meta" class="measure mt-2 text-xs text-muted">
+      --:-- - --:--
+    </p>
+  </div>
+
+  <div class="border-b border-rule p-5 sm:border-r sm:border-b-0">
+    <p class="text-sm text-muted">Hora más cara</p>
+    <p id="summary-max-price" class="measure mt-2 text-2xl font-medium text-tariff-punta-ink">
+      --- €/kWh
+    </p>
+    <p id="summary-max-meta" class="measure mt-2 text-xs text-muted">
+      --:-- - --:--
+    </p>
+  </div>
+
+  <div class="p-5">
+    <p class="text-sm text-muted">Media del día</p>
+    <p id="summary-avg-price" class="measure mt-2 text-2xl font-medium text-ink">
+      --- €/kWh
+    </p>
+    <p id="summary-avg-meta" class="mt-2 text-xs text-muted">
+      Promedio 24 h
+    </p>
+  </div>
+</section>

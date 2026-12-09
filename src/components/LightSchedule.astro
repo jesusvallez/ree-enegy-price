@@ -1,142 +1,125 @@
 ---
+const weekdayPeriods: Array<'valle' | 'llano' | 'punta'> = [
+  'valle',
+  'valle',
+  'valle',
+  'valle',
+  'valle',
+  'valle',
+  'valle',
+  'valle',
+  'llano',
+  'llano',
+  'punta',
+  'punta',
+  'punta',
+  'punta',
+  'llano',
+  'llano',
+  'llano',
+  'llano',
+  'punta',
+  'punta',
+  'punta',
+  'punta',
+  'llano',
+  'llano',
+]
+
+const weekendPeriods: Array<'valle'> = Array.from({ length: 24 }, () => 'valle')
+
+const weekdayTicks: Record<number, string> = {
+  0: '00h',
+  8: '08h',
+  10: '10h',
+  14: '14h',
+  18: '18h',
+  22: '22h',
+}
+
+const periodCellClasses = {
+  valle: 'schedule-cell--valle',
+  llano: 'schedule-cell--llano',
+  punta: 'schedule-cell--punta',
+} as const
 ---
 
-<section class="mt-8 grid grid-cols-1 grid-rows-1 gap-8 sm:grid-cols-4 sm:gap-4">
-  <div class="col-span-1 sm:col-span-3">
-    <h2 class="mb-1 text-2xl font-bold dark:text-zinc-100">Horario de tarifas de luz</h2>
-    <p class="text-base text-zinc-600 dark:text-zinc-400">
-      El precio de la luz varía a lo largo del día. Aquí tienes un resumen de los tramos horarios y sus precios.
-    </p>
+<section aria-labelledby="schedule-heading" class="mt-12 border-t border-rule pt-8">
+  <div class="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+    <div>
+      <h2 id="schedule-heading" class="text-ink">
+        Horario de tarifas de luz (2.0TD)
+      </h2>
+      <p class="mt-2 text-sm text-muted">
+        Distribución fija de los peajes y cargos por franja horaria en España peninsular.
+      </p>
+    </div>
+    <slot />
+  </div>
 
-    <div class="mt-4">
-      <h3 class="font-bold dark:text-zinc-100">De lunes a viernes:</h3>
-      <div class="mb-4">
-        <div class="flex justify-start gap-0.5 *:flex *:h-6 *:w-8 *:items-center *:justify-center *:gap-0.5 *:text-xs *:dark:text-zinc-100">
-          <time>0h</time>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <time>8h</time>
-          <div></div>
-          <time>10h</time>
-          <div></div>
-          <div></div>
-          <div></div>
-          <time>14h</time>
-          <div></div>
-          <div></div>
-          <div></div>
-          <time>18h</time>
-          <div></div>
-          <div></div>
-          <div></div>
-          <time>22h</time>
-          <div></div>
+  <div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+    <div class="well p-4">
+      <h3 class="text-ink">De lunes a viernes</h3>
+      <div class="mt-3">
+        <div class="schedule-grid mb-1" aria-hidden="true">
+          {weekdayPeriods.map((_, hour) => (
+            <span class="measure text-xs text-muted">{weekdayTicks[hour] ?? ''}</span>
+          ))}
         </div>
-        <div class="flex gap-0.5 *:h-6 *:w-8 *:rounded-sm">
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-med dark:bg-dark-med"></div>
-          <div class="bg-light-med dark:bg-dark-med"></div>
-          <div class="bg-light-max dark:bg-dark-max"></div>
-          <div class="bg-light-max dark:bg-dark-max"></div>
-          <div class="bg-light-max dark:bg-dark-max"></div>
-          <div class="bg-light-max dark:bg-dark-max"></div>
-          <div class="bg-light-med dark:bg-dark-med"></div>
-          <div class="bg-light-med dark:bg-dark-med"></div>
-          <div class="bg-light-med dark:bg-dark-med"></div>
-          <div class="bg-light-med dark:bg-dark-med"></div>
-          <div class="bg-light-max dark:bg-dark-max"></div>
-          <div class="bg-light-max dark:bg-dark-max"></div>
-          <div class="bg-light-max dark:bg-dark-max"></div>
-          <div class="bg-light-max dark:bg-dark-max"></div>
-          <div class="bg-light-med dark:bg-dark-med"></div>
-          <div class="bg-light-med dark:bg-dark-med"></div>
+        <div
+          class="schedule-grid"
+          role="img"
+          aria-label="De lunes a viernes: hora valle de 00 a 08; hora llano de 08 a 10, de 14 a 18 y de 22 a 24; hora punta de 10 a 14 y de 18 a 22"
+        >
+          {weekdayPeriods.map((period) => (
+            <div class:list={['schedule-cell', periodCellClasses[period]]} />
+          ))}
         </div>
       </div>
+    </div>
 
-      <h3 class="font-bold dark:text-zinc-100">Sábados, domingos y festivos:</h3>
-      <div class="mb-4">
-        <div class="flex justify-start gap-0.5 *:flex *:h-6 *:w-8 *:items-center *:justify-center *:gap-0.5 *:text-xs *:dark:text-zinc-100">
-          <time>0h</time>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <div></div>
-          <time>23h</time>
+    <div class="well p-4">
+      <h3 class="text-ink">Sábados, domingos y festivos</h3>
+      <div class="mt-3">
+        <div class="schedule-grid mb-1" aria-hidden="true">
+          {weekendPeriods.map((_, hour) => (
+            <span class="measure text-xs text-muted">{hour === 0 ? '00h' : hour === 23 ? '23h' : ''}</span>
+          ))}
         </div>
-        <div class="flex gap-0.5 *:h-6 *:w-8 *:rounded-sm">
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-          <div class="bg-light-min dark:bg-dark-min"></div>
-        </div>
-      </div>
-      <div class="mt-3 flex gap-[10px]">
-        <div class="flex items-center gap-1">
-          <div class="h-6 w-8 rounded-sm bg-light-min dark:bg-dark-min"></div>
-          <p class="text-sm dark:text-zinc-100">Hora valle</p>
-        </div>
-        <div class="flex items-center gap-1">
-          <div class="h-6 w-8 rounded-sm bg-light-med dark:bg-dark-med"></div>
-          <p class="text-sm dark:text-zinc-100">Hora llano</p>
-        </div>
-        <div class="flex items-center gap-1">
-          <div class="h-6 w-8 rounded-sm bg-light-max dark:bg-dark-max"></div>
-          <p class="text-sm dark:text-zinc-100">Hora punta</p>
+        <div
+          class="schedule-grid"
+          role="img"
+          aria-label="Sábados, domingos y festivos nacionales: hora valle durante las 24 horas del día"
+        >
+          {weekendPeriods.map((period) => (
+            <div class:list={['schedule-cell', periodCellClasses[period]]} />
+          ))}
         </div>
       </div>
     </div>
   </div>
-  <aside class="col-span-1 flex flex-col sm:col-start-4 sm:mt-4">
-    <slot />
-  </aside>
+
+  <dl class="mt-4 grid grid-cols-1 gap-3 border-t border-rule-2 pt-4 text-sm sm:grid-cols-3">
+    <div class="flex items-start gap-2">
+      <dt class="flex items-center gap-2 font-medium text-ink">
+        <span class="tariff-swatch tariff-swatch--valle mt-1" aria-hidden="true"></span>
+        <span>Hora valle</span>
+      </dt>
+      <dd class="measure m-0 text-muted">00h-08h y festivos</dd>
+    </div>
+    <div class="flex items-start gap-2">
+      <dt class="flex items-center gap-2 font-medium text-ink">
+        <span class="tariff-swatch tariff-swatch--llano mt-1" aria-hidden="true"></span>
+        <span>Hora llano</span>
+      </dt>
+      <dd class="measure m-0 text-muted">08h-10h, 14h-18h, 22h-24h</dd>
+    </div>
+    <div class="flex items-start gap-2">
+      <dt class="flex items-center gap-2 font-medium text-ink">
+        <span class="tariff-swatch tariff-swatch--punta mt-1" aria-hidden="true"></span>
+        <span>Hora punta</span>
+      </dt>
+      <dd class="measure m-0 text-muted">10h-14h y 18h-22h</dd>
+    </div>
+  </dl>
 </section>

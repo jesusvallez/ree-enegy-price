@@ -1,117 +1,195 @@
 ---
+import BestWindowFinder from '~/components/BestWindowFinder.astro'
 import EnergyTable from '~/components/EnergyTable.astro'
 import Footer from '~/components/Footer.astro'
 import LightSchedule from '~/components/LightSchedule.astro'
-import Loader from '~/components/Loader.astro'
+import PriceChart from '~/components/PriceChart.astro'
+import SummaryRail from '~/components/SummaryRail.astro'
 import SwitchControl from '~/components/SwitchControl.astro'
+import TopBar from '~/components/TopBar.astro'
 import Layout from '~/layouts/Layout.astro'
 ---
 
 <Layout>
-  <main class="flex-auto">
-    <section class="body-font text-zinc-800 dark:text-zinc-100">
-      <div class="container mx-auto px-4 pt-16 pb-8">
-        <div class="mx-auto flex max-w-2xl flex-col lg:max-w-6xl">
-          <header class="max-w-2xl">
-            <h1 class="mb-2 text-4xl font-bold tracking-tight sm:text-5xl">Precio de la luz 💡</h1>
+  <TopBar />
 
-            <p class="text-base text-zinc-600 dark:text-zinc-400">
-              Conoce el precio de la luz en tiempo real en España. Datos proporcionados por{' '}
-              <a
-                href="https://www.esios.ree.es/es"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="text-blue-600 underline dark:text-blue-300"
-              >
-                REE
-              </a>
-              .
-            </p>
-            <p class="text-base text-zinc-600 dark:text-zinc-400">
-              Los precios se actualizan cada hora. Los precios mostrados son en €/kWh.
-            </p>
-          </header>
+  <main id="main" class="container py-8 md:py-12">
+    <section aria-labelledby="page-title" class="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-end">
+      <div class="lg:col-span-7">
+        <h1 id="page-title" class="text-ink">
+          Precio de la luz
+        </h1>
+        <p class="mt-3 text-base text-ink-2">
+          Precio horario PVPC en tiempo real en España con datos oficiales de{' '}
+          <a
+            href="https://www.esios.ree.es/es"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="font-medium text-ink underline decoration-accent decoration-2 underline-offset-4 hover:text-accent"
+          >
+            REE
+          </a>
+          . Valores expresados en €/kWh y actualizados cada hora.
+        </p>
+      </div>
 
-          <LightSchedule>
-            <SwitchControl
-              id="switch-control"
-              label="Precio para mañana"
-              description="Activa esta opción si quieres saber el precio de la electricidad para mañana."
-              defaultHidden={true}
-            />
-          </LightSchedule>
-
-          <div class="mt-4 flex h-[355px] items-center justify-center" id="chart">
-            <Loader id="chart-loader" loaderSize={24} srText="Cargando gráfico de precios..." />
-          </div>
-
-          <EnergyTable tableId="table" headers={['Hora', 'Precio', 'Diferencia']} />
-          <Footer />
-        </div>
+      <div class="lg:col-span-5 lg:justify-self-end">
+        <SwitchControl
+          id="switch-control"
+          label="Precio para mañana"
+          description="Activa esta opción para consultar el precio de la electricidad para mañana."
+          defaultHidden={true}
+        />
       </div>
     </section>
+
+    <SummaryRail />
+
+    <BestWindowFinder defaultDuration={2} />
+
+    <PriceChart />
+
+    <EnergyTable tableId="table" headers={['Hora', 'Tramo', 'Precio', 'Diferencia']} />
+
+    <LightSchedule />
+
+    <p id="status-live" class="visually-hidden" role="status" aria-live="polite"></p>
+
+    <Footer />
   </main>
 </Layout>
 
 <script>
-  import type { REE } from '~/@types'
-  import { generateURL, getPrices } from '~/helpers'
+  import { getPrices, getTimezoneLabel, isDarkModeActive } from '~/helpers'
+  import { fetchREEPrices } from '~/helpers/api'
   import { generateAnnotations, generateChartConfig, generateChartData, getColors } from '~/helpers/chart-generator'
-  import { addEventListenerDarkModeSwitch, addEventListenerTomorrowSwitch } from '~/helpers/events-listeners'
-  import { generateTableConfig } from '~/helpers/table-generator'
+  import {
+    type AppElements,
+    type AppState,
+    bindAppEvents,
+    setupThemeSwitcher,
+    updateSummaryAndWindow,
+  } from '~/helpers/events-listeners'
+  import { buildPriceTableFragment } from '~/helpers/table-generator'
 
-  const $ = document.querySelector.bind(document)
+  const $ = <T extends Element = Element>(selector: string): T | null => document.querySelector<T>(selector)
 
-  const CHART = $('#chart')
+  // Initialize theme switcher immediately (independent of API)
+  setupThemeSwitcher(document.querySelectorAll<HTMLButtonElement>('[data-theme-mode]'))
+
+  const tzBadge = $('#tz-badge')
+  if (tzBadge) {
+    tzBadge.textContent = getTimezoneLabel()
+  }
+
+  const CHART = $<HTMLDivElement>('#chart')
   const CHART_LOADER = $('#chart-loader')
-  const TABLE = $('#table')
-  const SWITCH = $('#switch-control')
+  const CHART_ERROR = $<HTMLDivElement>('#chart-error')
+  const RETRY_BTN = $<HTMLButtonElement>('#retry-fetch')
 
-  const apiUrl = generateURL()
-  const data: REE | null = await fetch(apiUrl)
-    .then((response) => response.json())
-    .catch((error) => {
-      console.error('Error fetching data', error)
-      return null
-    })
+  const elements: AppElements = {
+    table: $<HTMLTableSectionElement>('#table'),
+    switchControl: $<HTMLElement>('#switch-control'),
+    statusLive: $<HTMLElement>('#status-live'),
+    summaryCurrentPrice: $<HTMLElement>('#summary-current-price'),
+    summaryCurrentMeta: $<HTMLElement>('#summary-current-meta'),
+    summaryMinPrice: $<HTMLElement>('#summary-min-price'),
+    summaryMinMeta: $<HTMLElement>('#summary-min-meta'),
+    summaryMaxPrice: $<HTMLElement>('#summary-max-price'),
+    summaryMaxMeta: $<HTMLElement>('#summary-max-meta'),
+    summaryAvgPrice: $<HTMLElement>('#summary-avg-price'),
+    summaryAvgMeta: $<HTMLElement>('#summary-avg-meta'),
+    bestWindowRange: $<HTMLElement>('#best-window-range'),
+    bestWindowPrice: $<HTMLElement>('#best-window-price'),
+    bestWindowButtons: document.querySelectorAll<HTMLButtonElement>('[data-window-hours]'),
+    allHoursToggle: $<HTMLButtonElement>('#toggle-all-hours'),
+  }
 
-  if (data) {
-    const { prices, tomorrowPrices } = getPrices(data)
-    const hasTomorrowPrices = tomorrowPrices.length > 0
+  const state: AppState = {
+    isTomorrow: false,
+    windowDuration: 2,
+    showAllHours: false,
+  }
 
-    if (hasTomorrowPrices && SWITCH) {
-      SWITCH.removeAttribute('style')
+  let activeChart: ApexCharts | null = null
+  let eventsController: AbortController | null = null
+  let fetchController: AbortController | null = null
+
+  const renderEmptyTableMessage = (message: string): void => {
+    if (!elements.table) return
+    const tr = document.createElement('tr')
+    const td = document.createElement('td')
+    td.colSpan = 4
+    td.className = 'py-8 text-center text-sm text-muted'
+    td.textContent = message
+    tr.append(td)
+    elements.table.replaceChildren(tr)
+  }
+
+  const loadData = async (): Promise<void> => {
+    fetchController?.abort()
+    fetchController = new AbortController()
+
+    CHART_ERROR?.setAttribute('hidden', '')
+    CHART?.removeAttribute('hidden')
+
+    const result = await fetchREEPrices(fetchController.signal)
+    if (!result.ok) {
+      console.error('Error fetching REE data:', result.error)
+      CHART?.setAttribute('hidden', '')
+      CHART_ERROR?.removeAttribute('hidden')
+      renderEmptyTableMessage('No hay datos disponibles en este momento.')
+      return
     }
 
-    const darkMode = window.matchMedia('(prefers-color-scheme: dark)').matches
-    const lightColors = getColors({ darkMode: false })
-    const darkColors = getColors({ darkMode: true })
+    const { prices, tomorrowPrices } = getPrices(result.data)
+    if (!prices.length) {
+      CHART?.setAttribute('hidden', '')
+      CHART_ERROR?.removeAttribute('hidden')
+      renderEmptyTableMessage('REE todavía no ha publicado precios para hoy.')
+      return
+    }
+
+    if (tomorrowPrices.length > 0 && elements.switchControl) {
+      elements.switchControl.removeAttribute('style')
+    }
 
     const todayData = generateChartData(prices)
     const tomorrowData = generateChartData(tomorrowPrices)
-    const colors = darkMode ? darkColors : lightColors
+    const colors = getColors({ darkMode: isDarkModeActive() })
 
+    const bestWindowHours = updateSummaryAndWindow(elements, todayData, state)
     const { xAxis, yAxis } = generateAnnotations({ avgPrice: todayData.avgPrice, colors })
     const todayChartConfig = generateChartConfig({ ...todayData, colors })
 
+    eventsController?.abort()
+    activeChart?.destroy()
+
     const { default: ApexCharts } = await import('apexcharts')
-    const chart = new ApexCharts(CHART, todayChartConfig)
+    if (!CHART) return
 
-    chart.render().then(() => {
-      chart.addXaxisAnnotation(xAxis)
-      chart.addYaxisAnnotation(yAxis)
+    activeChart = new ApexCharts(CHART, todayChartConfig)
+    await activeChart.render()
+    activeChart.addXaxisAnnotation(xAxis)
+    activeChart.addYaxisAnnotation(yAxis)
 
-      if (CHART_LOADER) {
-        CHART_LOADER.remove()
+    CHART_LOADER?.remove()
 
-        if (TABLE) {
-          const tBody = generateTableConfig(prices, true)
-          TABLE.innerHTML = tBody.innerHTML
-        }
-      }
-    })
+    if (elements.table) {
+      const fragment = buildPriceTableFragment(prices, {
+        todayPrices: true,
+        showAllHours: state.showAllHours,
+        bestWindowHours,
+      })
+      elements.table.replaceChildren(fragment)
+    }
 
-    addEventListenerDarkModeSwitch(SWITCH, chart, todayData, tomorrowData, lightColors, darkColors)
-    addEventListenerTomorrowSwitch(SWITCH, TABLE, chart, todayData, tomorrowData, lightColors, darkColors)
+    eventsController = bindAppEvents(activeChart, elements, todayData, tomorrowData, state)
   }
+
+  RETRY_BTN?.addEventListener('click', () => {
+    void loadData()
+  })
+
+  void loadData()
 </script>

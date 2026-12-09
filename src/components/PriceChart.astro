@@ -1,0 +1,26 @@
+---
+import Loader from '~/components/Loader.astro'
+---
+
+<section aria-labelledby="chart-heading" class="mt-8">
+  <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+    <h2 id="chart-heading" class="text-ink">
+      Evolución del precio en €/kWh
+    </h2>
+    <p class="text-xs text-muted">Las 4 horas más baratas en verde y las 4 más caras en rojo.</p>
+  </div>
+
+  <div class="well ticks p-4 md:p-6">
+    <div class="flex min-h-88 items-center justify-center" id="chart">
+      <Loader id="chart-loader" loaderSize={24} srText="Cargando gráfico de precios…" />
+    </div>
+
+    <div id="chart-error" hidden class="flex min-h-60 flex-col items-center justify-center gap-4 text-center">
+      <p class="text-base font-medium text-error">No se pudieron cargar los datos de REE.</p>
+      <p class="text-sm text-muted">Comprueba tu conexión o vuelve a intentarlo en unos segundos.</p>
+      <button type="button" id="retry-fetch" class="btn btn--primary">
+        Reintentar
+      </button>
+    </div>
+  </div>
+</section>

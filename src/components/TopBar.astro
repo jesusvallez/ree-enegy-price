@@ -1,0 +1,27 @@
+---
+const themeOptions = [
+  { mode: 'auto', label: 'Auto', pressed: true },
+  { mode: 'light', label: 'Claro', pressed: false },
+  { mode: 'dark', label: 'Oscuro', pressed: false },
+] as const
+---
+
+<header class="border-b border-rule bg-paper">
+  <div class="container flex flex-wrap items-center justify-between gap-4 py-4">
+    <div class="flex items-center gap-3">
+      <span class="tariff-swatch tariff-swatch--valle" aria-hidden="true"></span>
+      <span class="text-sm font-medium text-ink">PVPC España</span>
+      <span id="tz-badge" class="measure text-xs text-muted">
+        CET
+      </span>
+    </div>
+
+    <div role="group" aria-label="Tema de color" class="seg">
+      {themeOptions.map(({ mode, label, pressed }) => (
+        <button type="button" class="seg__btn" data-theme-mode={mode} aria-pressed={pressed ? 'true' : 'false'}>
+          {label}
+        </button>
+      ))}
+    </div>
+  </div>
+</header>

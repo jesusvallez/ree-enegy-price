@@ -4,23 +4,43 @@ interface Props {
   headers?: string[]
 }
 
-const { tableId = 'table', headers = ['Hora', 'Precio', 'Diferencia'] } = Astro.props
+const { tableId = 'table', headers = ['Hora', 'Tramo', 'Precio', 'Diferencia'] } = Astro.props
 ---
 
-<div class="relative flex h-full w-full flex-col bg-clip-border text-gray-800 dark:text-gray-300">
-  <div class="overflow-scroll px-0">
-    <table class="w-full min-w-max table-auto text-left">
-      <!-- last header cell use text-align: right; -->
-      <thead class="font-sans text-sm font-normal antialiased">
+<section aria-labelledby="table-heading" class="mt-12 border-t border-rule pt-8">
+  <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h2 id="table-heading" class="text-ink">
+        Detalle por horas
+      </h2>
+      <p class="mt-1 text-sm text-muted">Precio PVPC en €/kWh y variación respecto a la hora siguiente.</p>
+    </div>
+    <button type="button" id="toggle-all-hours" class="btn" aria-pressed="false">
+      Ver las 24 horas
+    </button>
+  </div>
+
+  <div class="mt-4 overflow-x-auto border border-rule bg-paper">
+    <table class="price-table">
+      <caption class="visually-hidden">
+        Tabla de precios horarios de la electricidad en España en euros por kilovatio hora
+      </caption>
+      <thead>
         <tr>
           {headers.map((header, index) => (
-            <th class:list={['p-2', index === headers.length - 1 ? 'text-right' : '']}>
-              <p class="block">{header}</p>
+            <th scope="col" class:list={[index === headers.length - 1 ? 'text-right' : '']}>
+              {header}
             </th>
           ))}
         </tr>
       </thead>
-      <tbody class="font-sans text-sm font-normal antialiased" id={tableId}></tbody>
+      <tbody id={tableId}>
+        <tr>
+          <td colspan={headers.length} class="py-8 text-center text-sm text-muted">
+            Cargando precios horarios…
+          </td>
+        </tr>
+      </tbody>
     </table>
   </div>
-</div>
+</section>

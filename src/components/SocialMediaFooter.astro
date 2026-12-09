@@ -10,37 +10,35 @@ interface Props {
 
 const { items } = Astro.props
 
-const classList = [
-  'h-6 w-6 hover:bg-transparent focus:ring focus:outline-none',
-  'hover:text-black active:text-black',
-  'dark:hover:text-white dark:active:text-white',
-]
+const linkClasses =
+  'inline-flex h-11 w-11 items-center justify-center border border-rule text-muted transition-colors duration-200 hover:border-muted hover:bg-paper-2 hover:text-ink'
+const iconClasses = 'h-5 w-5'
 ---
 
-<div class="flex flex-row items-center-safe gap-4">
+<div class="flex flex-row items-center gap-2">
   {Object.entries(items).map(([key, value]) => {
     switch (key) {
       case 'github':
         return (
-          <a href={value} rel="noreferrer noopener" target="_blank" title="GitHub">
-            <span class="sr-only">GitHub</span>
-            <Github class:list={classList} />
+          <a href={value} rel="noreferrer noopener" target="_blank" title="GitHub" class={linkClasses}>
+            <span class="visually-hidden">GitHub</span>
+            <Github class={iconClasses} />
           </a>
         )
 
       case 'linkedin':
         return (
-          <a href={value} rel="noreferrer noopener" target="_blank" title="LinkedIn">
-            <span class="sr-only">LinkedIn</span>
-            <Linkedin class:list={classList} />
+          <a href={value} rel="noreferrer noopener" target="_blank" title="LinkedIn" class={linkClasses}>
+            <span class="visually-hidden">LinkedIn</span>
+            <Linkedin class={iconClasses} />
           </a>
         )
 
       case 'cv':
         return (
-          <a href={value} rel="noreferrer noopener" target="_blank" title="LinkedIn">
-            <span class="sr-only">LinkedIn</span>
-            <CV class:list={classList} />
+          <a href={value} rel="noreferrer noopener" target="_blank" title="Currículum" class={linkClasses}>
+            <span class="visually-hidden">Currículum</span>
+            <CV class={iconClasses} />
           </a>
         )
 
