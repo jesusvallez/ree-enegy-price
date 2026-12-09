@@ -47,6 +47,7 @@ export const getColors = ({ darkMode }: { readonly darkMode: boolean }): Colors 
   gridColor: 'var(--color-chart-grid)',
   annotationsColor: 'var(--color-chart-annotation)',
   currentHourBgColor: 'var(--color-chart-current-bg)',
+  bestWindowBgColor: 'var(--color-chart-best-bg)',
   darkMode,
 })
 
@@ -266,4 +267,55 @@ export const generateAnnotations = ({
   }
 
   return { xAxis, yAxis }
+}
+
+export const getChartGridWidth = (chart: ApexCharts): number | null => {
+  const layout = (chart as unknown as { readonly w?: { readonly layout?: { readonly gridWidth?: number } } }).w?.layout
+  const width = layout?.gridWidth
+
+  return typeof width === 'number' && width > 0 ? width : null
+}
+
+export const generateBestWindowAnnotation = ({
+  slots,
+  bestWindowIndices,
+  colors,
+  gridWidth,
+}: {
+  readonly slots: readonly HourlyPrice[]
+  readonly bestWindowIndices: readonly number[]
+  readonly colors: Colors
+  readonly gridWidth?: number | null
+}): ChartXAxisAnnotation | null => {
+  if (!bestWindowIndices.length || !slots.length) return null
+
+  const firstIndex = bestWindowIndices[0]
+  const lastIndex = bestWindowIndices[bestWindowIndices.length - 1]
+  if (firstIndex === undefined || lastIndex === undefined) return null
+
+  const startSlot = slots[firstIndex]
+  const endSlot = slots[lastIndex]
+  if (!startSlot || !endSlot) return null
+
+  let x: string
+  let x2: string | undefined
+
+  if (typeof gridWidth === 'number' && gridWidth > 0) {
+    const slotWidth = gridWidth / slots.length
+    x = `${(firstIndex * slotWidth).toFixed(2)}px`
+    x2 = `${((lastIndex + 1) * slotWidth).toFixed(2)}px`
+  } else {
+    x = startSlot.label
+    x2 = startSlot.label !== endSlot.label ? endSlot.label : undefined
+  }
+
+  return {
+    id: 'best-window',
+    x,
+    ...(x2 ? { x2 } : {}),
+    borderColor: colors.minColor,
+    fillColor: colors.bestWindowBgColor,
+    opacity: 1,
+    strokeDashArray: 0,
+  }
 }

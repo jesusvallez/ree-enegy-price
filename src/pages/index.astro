@@ -69,7 +69,14 @@ import Layout from '~/layouts/Layout.astro'
     readInitialGeoZone,
   } from '~/helpers'
   import { fetchREEPrices, fetchREEPricesForDate } from '~/helpers/api'
-  import { generateAnnotations, generateChartConfig, generateChartData, getColors } from '~/helpers/chart-generator'
+  import {
+    generateAnnotations,
+    generateBestWindowAnnotation,
+    generateChartConfig,
+    generateChartData,
+    getChartGridWidth,
+    getColors,
+  } from '~/helpers/chart-generator'
   import {
     type AppElements,
     type AppState,
@@ -243,6 +250,16 @@ import Layout from '~/layouts/Layout.astro'
 
     activeChart = new ApexCharts(CHART, chartConfig)
     await activeChart.render()
+
+    const bestWindowAnnotation = generateBestWindowAnnotation({
+      slots: initialData.pricesByHour,
+      bestWindowIndices,
+      colors,
+      gridWidth: getChartGridWidth(activeChart),
+    })
+    if (bestWindowAnnotation) {
+      activeChart.addXaxisAnnotation(bestWindowAnnotation)
+    }
     if (isToday) {
       activeChart.addXaxisAnnotation(xAxis)
     }

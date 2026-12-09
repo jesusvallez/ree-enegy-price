@@ -21,7 +21,14 @@ import {
 } from '~/helpers'
 import { fetchREEPricesForDate } from '~/helpers/api'
 
-import { generateAnnotations, generateChartConfig, generateChartData, getColors } from './chart-generator'
+import {
+  generateAnnotations,
+  generateBestWindowAnnotation,
+  generateChartConfig,
+  generateChartData,
+  getChartGridWidth,
+  getColors,
+} from './chart-generator'
 import { buildPriceTableFragment } from './table-generator'
 
 export interface AppElements {
@@ -238,16 +245,45 @@ const renderTableOnly = (
   }
 }
 
+const syncBestWindowChartAnnotation = (
+  chart: ApexCharts,
+  activeData: ChartData,
+  bestWindowIndices: readonly number[],
+  colors: Colors,
+): void => {
+  chart.removeAnnotation('best-window')
+  const bestWindowAnnotation = generateBestWindowAnnotation({
+    slots: activeData.pricesByHour,
+    bestWindowIndices,
+    colors,
+    gridWidth: getChartGridWidth(chart),
+  })
+  if (bestWindowAnnotation) {
+    chart.addXaxisAnnotation(bestWindowAnnotation)
+  }
+}
+
 const renderChartOnly = (
   chart: ApexCharts,
   activeData: ChartData,
   isToday: boolean,
   colors: Colors,
   timeZone: string,
+  bestWindowIndices: readonly number[],
 ): void => {
   const config = generateChartConfig({ ...activeData, colors })
   chart.updateOptions(config)
   chart.clearAnnotations()
+
+  const bestWindowAnnotation = generateBestWindowAnnotation({
+    slots: activeData.pricesByHour,
+    bestWindowIndices,
+    colors,
+    gridWidth: getChartGridWidth(chart),
+  })
+  if (bestWindowAnnotation) {
+    chart.addXaxisAnnotation(bestWindowAnnotation)
+  }
 
   const currentSlot = activeData.pricesByHour[findCurrentSlotIndex(activeData.pricesByHour, Date.now(), timeZone)]
   const { xAxis, yAxis } = generateAnnotations({
@@ -301,12 +337,25 @@ export const bindAppEvents = (
     }
   }
 
-  const refreshTableAndSummary = (): void => {
+  let lastBestWindowIndices: readonly number[] = []
+
+  const getCurrentBestWindowIndices = (activeData: ChartData): readonly number[] => {
+    const isToday = state.selectedDateKey === state.todayKey
+    const startFromIndex = isToday ? findCurrentSlotIndex(activeData.pricesByHour, Date.now(), state.timeZone) : 0
+    return findBestWindow(activeData.pricesByHour, state.windowDuration, startFromIndex)?.indices ?? []
+  }
+
+  const refreshTableAndSummary = (updateChartBand = false): void => {
     const activeData = getActiveData()
     if (!activeData) return
 
-    const bestWindowHours = updateSummaryAndWindow(elements, activeData, state)
-    renderTableOnly(elements, activeData, state, bestWindowHours)
+    const bestWindowIndices = updateSummaryAndWindow(elements, activeData, state)
+    lastBestWindowIndices = bestWindowIndices
+    renderTableOnly(elements, activeData, state, bestWindowIndices)
+
+    if (updateChartBand) {
+      syncBestWindowChartAnnotation(chart, activeData, bestWindowIndices, getColors({ darkMode: isDarkModeActive() }))
+    }
   }
 
   const refreshAll = (): void => {
@@ -316,7 +365,8 @@ export const bindAppEvents = (
     const isToday = state.selectedDateKey === state.todayKey
     const colors = getColors({ darkMode: isDarkModeActive() })
     const bestWindowIndices = updateSummaryAndWindow(elements, activeData, state)
-    renderChartOnly(chart, activeData, isToday, colors, state.timeZone)
+    lastBestWindowIndices = bestWindowIndices
+    renderChartOnly(chart, activeData, isToday, colors, state.timeZone, bestWindowIndices)
     renderTableOnly(elements, activeData, state, bestWindowIndices)
     syncDateControls(elements, state)
   }
@@ -395,7 +445,7 @@ export const bindAppEvents = (
     { signal },
   )
 
-  // Best consecutive window duration buttons (1h, 2h, 3h) — updates summary + table without redrawing chart
+  // Best consecutive window duration buttons (1h, 2h, 3h) — updates summary, table, and chart band only
   elements.bestWindowButtons.forEach((btn) => {
     btn.addEventListener(
       'click',
@@ -407,7 +457,7 @@ export const bindAppEvents = (
         elements.bestWindowButtons.forEach((item) => {
           item.setAttribute('aria-pressed', String(item === btn))
         })
-        refreshTableAndSummary()
+        refreshTableAndSummary(true)
         announce(`Mejor tramo consecutivo de ${hours} h actualizado.`)
       },
       { signal },
@@ -509,12 +559,37 @@ export const bindAppEvents = (
     { signal },
   )
 
+  // Keep pixel-aligned best-window shading synced on viewport resize
+  let resizeTimerId: number | null = null
+  window.addEventListener(
+    'resize',
+    () => {
+      if (resizeTimerId !== null) {
+        window.clearTimeout(resizeTimerId)
+      }
+      resizeTimerId = window.setTimeout(() => {
+        resizeTimerId = null
+        const activeData = getActiveData()
+        if (!activeData) return
+        const bestIndices = lastBestWindowIndices.length
+          ? lastBestWindowIndices
+          : getCurrentBestWindowIndices(activeData)
+        syncBestWindowChartAnnotation(chart, activeData, bestIndices, getColors({ darkMode: isDarkModeActive() }))
+      }, 120)
+    },
+    { signal },
+  )
+
   signal.addEventListener(
     'abort',
     () => {
       if (hourTimerId !== null) {
         window.clearTimeout(hourTimerId)
         hourTimerId = null
+      }
+      if (resizeTimerId !== null) {
+        window.clearTimeout(resizeTimerId)
+        resizeTimerId = null
       }
     },
     { once: true },
@@ -526,12 +601,14 @@ export const bindAppEvents = (
     () => {
       const activeData = getActiveData()
       if (!activeData) return
+      const bestIndices = lastBestWindowIndices.length ? lastBestWindowIndices : getCurrentBestWindowIndices(activeData)
       renderChartOnly(
         chart,
         activeData,
         state.selectedDateKey === state.todayKey,
         getColors({ darkMode: isDarkModeActive() }),
         state.timeZone,
+        bestIndices,
       )
     },
     { signal },
@@ -543,12 +620,14 @@ export const bindAppEvents = (
     () => {
       const activeData = getActiveData()
       if (!activeData) return
+      const bestIndices = lastBestWindowIndices.length ? lastBestWindowIndices : getCurrentBestWindowIndices(activeData)
       renderChartOnly(
         chart,
         activeData,
         state.selectedDateKey === state.todayKey,
         getColors({ darkMode: isDarkModeActive() }),
         state.timeZone,
+        bestIndices,
       )
     },
     { signal },

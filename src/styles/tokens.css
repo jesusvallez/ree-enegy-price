@@ -49,6 +49,7 @@
   --color-chart-grid: oklch(84% 0.009 78);
   --color-chart-annotation: oklch(52% 0.16 45);
   --color-chart-current-bg: oklch(90.5% 0.009 78);
+  --color-chart-best-bg: oklch(56% 0.15 154 / 0.14);
 
   /* Typography */
   --font-display: 'Switzer', ui-sans-serif, system-ui, sans-serif;
@@ -121,6 +122,7 @@
   --color-chart-grid: oklch(24% 0.009 78);
   --color-chart-annotation: oklch(76% 0.16 55);
   --color-chart-current-bg: oklch(18% 0.01 75);
+  --color-chart-best-bg: oklch(72% 0.15 154 / 0.16);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -150,6 +152,7 @@
     --color-chart-grid: oklch(24% 0.009 78);
     --color-chart-annotation: oklch(76% 0.16 55);
     --color-chart-current-bg: oklch(18% 0.01 75);
+    --color-chart-best-bg: oklch(72% 0.15 154 / 0.16);
   }
 }
 

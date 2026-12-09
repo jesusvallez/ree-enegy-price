@@ -91,6 +91,7 @@ export interface Colors {
   readonly gridColor: string
   readonly annotationsColor: string
   readonly currentHourBgColor: string
+  readonly bestWindowBgColor: string
   readonly darkMode: boolean
 }
 
