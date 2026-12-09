@@ -3,6 +3,8 @@ import type { BestWindow, Included, PriceByHour, REE, TariffPeriod, ThemeMode, W
 const INTERVAL = 20
 const NUM_HIGHLIGHT = 4
 
+export const MIN_DATE_KEY = '2021-06-01'
+
 export const TARIFF_LABELS = {
   valle: 'Valle',
   llano: 'Llano',
@@ -32,7 +34,7 @@ const adjustMinMax = (min: number, max: number): { readonly min: number; readonl
 const getTickAmount = (min: number, max: number): number => Math.max(1, (max - min) / INTERVAL)
 
 /**
- * Formats a date in the YYYY-MM-DD format (local timezone)
+ * Formats a Date as a local YYYY-MM-DD key
  */
 const formatDate = (date: Date): string => {
   const year = date.getFullYear()
@@ -40,6 +42,54 @@ const formatDate = (date: Date): string => {
   const day = String(date.getDate()).padStart(2, '0')
 
   return `${year}-${month}-${day}`
+}
+
+/**
+ * Parses a YYYY-MM-DD string into a local Date without UTC offset shifts
+ */
+export const parseDateKey = (dateKey: string): Date | null => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey)
+  if (!match) return null
+
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const date = new Date(year, month - 1, day)
+
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    return null
+  }
+
+  return date
+}
+
+/**
+ * Returns today's local YYYY-MM-DD key
+ */
+export const getTodayKey = (): string => formatDate(new Date())
+
+/**
+ * Adds a number of days to a YYYY-MM-DD key and returns the new key
+ */
+export const addDaysToDateKey = (dateKey: string, deltaDays: number): string => {
+  const base = parseDateKey(dateKey) ?? new Date()
+  const next = new Date(base.getFullYear(), base.getMonth(), base.getDate() + deltaDays)
+
+  return formatDate(next)
+}
+
+/**
+ * Formats a YYYY-MM-DD key into a readable Spanish label (e.g. "9 dic 2026")
+ */
+export const formatHumanDate = (dateKey: string): string => {
+  const date = parseDateKey(dateKey)
+  if (!date) return dateKey
+
+  return new Intl.DateTimeFormat('es-ES', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(date)
 }
 
 /**
@@ -138,13 +188,12 @@ export const findBestWindow = (
  * Gets the current date and tomorrow's date in ISO 8601 format
  */
 const getDateRange = (): { readonly startDate: string; readonly endDate: string } => {
-  const today = new Date()
-  const tomorrow = new Date(today)
-  tomorrow.setDate(today.getDate() + 1)
+  const todayKey = getTodayKey()
+  const tomorrowKey = addDaysToDateKey(todayKey, 1)
 
   return {
-    startDate: `${formatDate(today)}T00:00`,
-    endDate: `${formatDate(tomorrow)}T23:59`,
+    startDate: `${todayKey}T00:00`,
+    endDate: `${tomorrowKey}T23:59`,
   }
 }
 
@@ -167,30 +216,39 @@ export const generateHourlyPriceData = (prices: readonly number[]): PriceByHour[
 }
 
 /**
- * Extracts prices for a given date
+ * Extracts prices for a given YYYY-MM-DD key
  */
-const extractPrices = (date: Date, pricesData: Included | undefined): number[] =>
-  pricesData?.attributes.values
-    .filter(({ datetime }) => new Date(datetime).getDate() === date.getDate())
-    .map(({ value }) => value) ?? []
+export const extractPricesForDate = (dateKey: string, data: REE): number[] => {
+  const pricesData: Included | undefined = data.included.find((item) => item.type === 'PVPC')
+
+  return (
+    pricesData?.attributes.values
+      .filter(({ datetime }) => formatDate(new Date(datetime)) === dateKey)
+      .map(({ value }) => value) ?? []
+  )
+}
 
 /**
  * Extracts current and tomorrow's prices from REE data
  */
 export const getPrices = (data: REE): { readonly prices: number[]; readonly tomorrowPrices: number[] } => {
-  const today = new Date()
-  const tomorrow = new Date(today)
-  tomorrow.setDate(today.getDate() + 1)
+  const todayKey = getTodayKey()
+  const tomorrowKey = addDaysToDateKey(todayKey, 1)
 
-  const pricesData = data.included.find((item) => item.type === 'PVPC')
-  const prices = extractPrices(today, pricesData)
-  const tomorrowPrices = extractPrices(tomorrow, pricesData)
-
-  return { prices, tomorrowPrices }
+  return {
+    prices: extractPricesForDate(todayKey, data),
+    tomorrowPrices: extractPricesForDate(tomorrowKey, data),
+  }
 }
 
 /**
- * Generates the API URL for prices
+ * Generates the REE API URL for a given start and end YYYY-MM-DD key
+ */
+export const generateURLForRange = (startKey: string, endKey = startKey): string =>
+  `https://apidatos.ree.es/es/datos/mercados/precios-mercados-tiempo-real?start_date=${startKey}T00:00&end_date=${endKey}T23:59&time_trunc=hour`
+
+/**
+ * Generates the API URL for today and tomorrow
  */
 export const generateURL = (): string => {
   const { startDate, endDate } = getDateRange()

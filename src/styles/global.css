@@ -105,6 +105,31 @@
     transform: none;
   }
 
+  .date-input {
+    min-height: 44px;
+    padding: 0 var(--space-sm);
+    border: var(--rule-hair) solid var(--color-rule);
+    border-radius: 0;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+    transition: border-color var(--dur-short) var(--ease-out);
+  }
+
+  .date-input:hover {
+    border-color: var(--color-muted);
+  }
+
+  .date-input:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  .date-input:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
   .btn--primary {
     background: var(--color-accent);
     border-color: var(--color-accent);
@@ -269,6 +294,14 @@
     vertical-align: middle;
   }
 
+  @media (max-width: 40rem) {
+    .price-table thead th,
+    .price-table tbody td {
+      padding: var(--space-sm) var(--space-xs);
+      font-size: var(--text-xs);
+    }
+  }
+
   .price-table tbody tr[aria-current='time'] {
     background: var(--color-paper-3);
   }
@@ -317,6 +350,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .btn,
+    .date-input,
     .seg__btn,
     .switch-track,
     .switch-thumb {

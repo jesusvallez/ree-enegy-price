@@ -10,8 +10,8 @@ import Loader from '~/components/Loader.astro'
     <p class="text-xs text-muted">Las 4 horas más baratas en verde y las 4 más caras en rojo.</p>
   </div>
 
-  <div class="well ticks p-4 md:p-6">
-    <div class="flex min-h-88 items-center justify-center" id="chart">
+  <div class="well ticks p-2 sm:p-4 md:p-6">
+    <div class="min-h-62.5 w-full sm:min-h-80" id="chart">
       <Loader id="chart-loader" loaderSize={24} srText="Cargando gráfico de precios…" />
     </div>
 

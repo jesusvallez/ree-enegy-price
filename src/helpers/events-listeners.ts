@@ -1,7 +1,9 @@
 import type { ChartData, Colors, ThemeMode, WindowDuration } from '~/@types'
 import {
+  addDaysToDateKey,
   findBestWindow,
   formatHourRange,
+  formatHumanDate,
   formatPriceEurKwh,
   getCurrentHour,
   getTariffLabel,
@@ -10,15 +12,24 @@ import {
   isDarkModeActive,
   isThemeMode,
   isWindowDuration,
+  MIN_DATE_KEY,
+  parseDateKey,
 } from '~/helpers'
+import { fetchREEPricesForDate } from '~/helpers/api'
 
-import { generateAnnotations, generateChartConfig, getColors } from './chart-generator'
+import { generateAnnotations, generateChartConfig, generateChartData, getColors } from './chart-generator'
 import { buildPriceTableFragment } from './table-generator'
 
 export interface AppElements {
   readonly table: HTMLTableSectionElement | null
-  readonly switchControl: HTMLElement | null
   readonly statusLive: HTMLElement | null
+  readonly dateNavigator: HTMLElement | null
+  readonly datePrev: HTMLButtonElement | null
+  readonly dateNext: HTMLButtonElement | null
+  readonly dateToday: HTMLButtonElement | null
+  readonly datePicker: HTMLInputElement | null
+  readonly dateHint: HTMLElement | null
+  readonly summaryCurrentLabel: HTMLElement | null
   readonly summaryCurrentPrice: HTMLElement | null
   readonly summaryCurrentMeta: HTMLElement | null
   readonly summaryMinPrice: HTMLElement | null
@@ -34,18 +45,68 @@ export interface AppElements {
 }
 
 export interface AppState {
-  isTomorrow: boolean
+  selectedDateKey: string
+  readonly todayKey: string
+  readonly maxDateKey: string
+  readonly hasTomorrowPrices: boolean
   windowDuration: WindowDuration
   showAllHours: boolean
 }
 
-const getTargetDate = (isTomorrow: boolean): Date => {
-  const date = new Date()
-  if (isTomorrow) {
-    date.setDate(date.getDate() + 1)
+const syncUrlDate = (dateKey: string, todayKey: string): void => {
+  try {
+    const url = new URL(window.location.href)
+    if (dateKey === todayKey) {
+      url.searchParams.delete('date')
+    } else {
+      url.searchParams.set('date', dateKey)
+    }
+    window.history.replaceState({}, '', url.toString())
+  } catch {
+    // Ignore history API restrictions
+  }
+}
+
+export const syncDateControls = (elements: AppElements, state: Readonly<AppState>, customHint?: string): void => {
+  const isToday = state.selectedDateKey === state.todayKey
+  const isTomorrow = state.selectedDateKey > state.todayKey
+  const isAtMin = state.selectedDateKey <= MIN_DATE_KEY
+  const isAtMax = state.selectedDateKey >= state.maxDateKey
+
+  if (elements.datePicker) {
+    elements.datePicker.min = MIN_DATE_KEY
+    elements.datePicker.max = state.maxDateKey
+    elements.datePicker.value = state.selectedDateKey
   }
 
-  return date
+  if (elements.datePrev) {
+    elements.datePrev.disabled = isAtMin
+  }
+
+  if (elements.dateNext) {
+    elements.dateNext.disabled = isAtMax
+  }
+
+  if (elements.dateToday) {
+    elements.dateToday.disabled = isToday
+  }
+
+  if (elements.dateHint) {
+    if (customHint) {
+      elements.dateHint.textContent = customHint
+      return
+    }
+
+    if (isToday) {
+      elements.dateHint.textContent = state.hasTomorrowPrices
+        ? 'Precios de mañana ya disponibles.'
+        : 'Precios de mañana disponibles a partir de las 20:30 h.'
+    } else if (isTomorrow) {
+      elements.dateHint.textContent = `Consultando precios de mañana (${formatHumanDate(state.selectedDateKey)}).`
+    } else {
+      elements.dateHint.textContent = `Consultando histórico del ${formatHumanDate(state.selectedDateKey)}.`
+    }
+  }
 }
 
 export const updateSummaryAndWindow = (
@@ -57,7 +118,9 @@ export const updateSummaryAndWindow = (
   if (!prices.length) return []
 
   const tz = getTimezoneLabel()
-  const targetDate = getTargetDate(state.isTomorrow)
+  const isToday = state.selectedDateKey === state.todayKey
+  const isTomorrow = state.selectedDateKey > state.todayKey
+  const targetDate = parseDateKey(state.selectedDateKey) ?? new Date()
   const currentHour = getCurrentHour()
 
   const minPrice = Math.min(...prices)
@@ -65,17 +128,21 @@ export const updateSummaryAndWindow = (
   const minHour = prices.indexOf(minPrice)
   const maxHour = prices.indexOf(maxPrice)
 
-  const referenceHour = state.isTomorrow ? 0 : Math.min(currentHour, prices.length - 1)
+  const referenceHour = isToday ? Math.min(currentHour, prices.length - 1) : 0
   const currentPrice = prices[referenceHour] ?? 0
   const currentPeriod = getTariffPeriod(referenceHour, targetDate)
+
+  if (elements.summaryCurrentLabel) {
+    elements.summaryCurrentLabel.textContent = isToday ? 'Precio actual' : 'Primer tramo (00h)'
+  }
 
   if (elements.summaryCurrentPrice) {
     elements.summaryCurrentPrice.textContent = formatPriceEurKwh(currentPrice)
   }
+
   if (elements.summaryCurrentMeta) {
-    const label = state.isTomorrow
-      ? `Mañana ${formatHourRange(0, 1)} ${tz}`
-      : `${formatHourRange(referenceHour, referenceHour + 1)} ${tz}`
+    const dayPrefix = isToday ? '' : `${formatHumanDate(state.selectedDateKey)} `
+    const label = `${dayPrefix}${formatHourRange(referenceHour, referenceHour + 1)} ${tz}`
 
     const swatch = document.createElement('span')
     swatch.className = `tariff-swatch tariff-swatch--${currentPeriod}`
@@ -109,10 +176,16 @@ export const updateSummaryAndWindow = (
     elements.summaryAvgPrice.textContent = formatPriceEurKwh(activeData.avgPrice)
   }
   if (elements.summaryAvgMeta) {
-    elements.summaryAvgMeta.textContent = state.isTomorrow ? 'Promedio mañana (24 h)' : 'Promedio hoy (24 h)'
+    if (isToday) {
+      elements.summaryAvgMeta.textContent = 'Promedio hoy (24 h)'
+    } else if (isTomorrow) {
+      elements.summaryAvgMeta.textContent = 'Promedio mañana (24 h)'
+    } else {
+      elements.summaryAvgMeta.textContent = `Promedio ${formatHumanDate(state.selectedDateKey)}`
+    }
   }
 
-  const startFrom = state.isTomorrow ? 0 : currentHour
+  const startFrom = isToday ? currentHour : 0
   const bestWindow = findBestWindow(prices, state.windowDuration, startFrom)
 
   if (bestWindow) {
@@ -132,37 +205,33 @@ export const updateSummaryAndWindow = (
 const renderTableOnly = (
   elements: AppElements,
   activeData: ChartData,
-  shouldShowTomorrow: boolean,
-  showAllHours: boolean,
+  state: Readonly<AppState>,
   bestWindowHours: readonly number[],
 ): void => {
+  const isToday = state.selectedDateKey === state.todayKey
+
   if (elements.allHoursToggle) {
-    elements.allHoursToggle.disabled = shouldShowTomorrow
+    elements.allHoursToggle.disabled = !isToday
   }
 
   if (elements.table) {
     const fragment = buildPriceTableFragment(activeData.series, {
-      todayPrices: !shouldShowTomorrow,
-      showAllHours,
+      todayPrices: isToday,
+      showAllHours: isToday ? state.showAllHours : true,
       bestWindowHours,
-      targetDate: getTargetDate(shouldShowTomorrow),
+      targetDate: parseDateKey(state.selectedDateKey) ?? new Date(),
     })
     elements.table.replaceChildren(fragment)
   }
 }
 
-const renderChartOnly = (
-  chart: ApexCharts,
-  activeData: ChartData,
-  shouldShowTomorrow: boolean,
-  colors: Colors,
-): void => {
+const renderChartOnly = (chart: ApexCharts, activeData: ChartData, isToday: boolean, colors: Colors): void => {
   const config = generateChartConfig({ ...activeData, colors })
   chart.updateOptions(config)
   chart.clearAnnotations()
 
   const { xAxis, yAxis } = generateAnnotations({ avgPrice: activeData.avgPrice, colors })
-  if (!shouldShowTomorrow) {
+  if (isToday) {
     chart.addXaxisAnnotation(xAxis)
   }
   chart.addYaxisAnnotation(yAxis)
@@ -174,20 +243,14 @@ const renderChartOnly = (
 export const bindAppEvents = (
   chart: ApexCharts,
   elements: AppElements,
-  todayData: ChartData,
-  tomorrowData: ChartData,
+  priceCache: Map<string, ChartData>,
   state: AppState,
 ): AbortController => {
   const controller = new AbortController()
   const { signal } = controller
+  let pendingDateFetch: AbortController | null = null
 
-  const getActiveContext = (): { readonly activeData: ChartData; readonly shouldShowTomorrow: boolean } => {
-    const shouldShowTomorrow = state.isTomorrow && tomorrowData.series.length > 0
-    return {
-      activeData: shouldShowTomorrow ? tomorrowData : todayData,
-      shouldShowTomorrow,
-    }
-  }
+  const getActiveData = (): ChartData | undefined => priceCache.get(state.selectedDateKey)
 
   const announce = (message: string): void => {
     if (elements.statusLive) {
@@ -196,39 +259,98 @@ export const bindAppEvents = (
   }
 
   const refreshTableAndSummary = (): void => {
-    const { activeData, shouldShowTomorrow } = getActiveContext()
-    const bestWindowHours = updateSummaryAndWindow(elements, activeData, {
-      ...state,
-      isTomorrow: shouldShowTomorrow,
-    })
-    renderTableOnly(elements, activeData, shouldShowTomorrow, state.showAllHours, bestWindowHours)
+    const activeData = getActiveData()
+    if (!activeData) return
+
+    const bestWindowHours = updateSummaryAndWindow(elements, activeData, state)
+    renderTableOnly(elements, activeData, state, bestWindowHours)
   }
 
   const refreshAll = (): void => {
-    const { activeData, shouldShowTomorrow } = getActiveContext()
+    const activeData = getActiveData()
+    if (!activeData) return
+
+    const isToday = state.selectedDateKey === state.todayKey
     const colors = getColors({ darkMode: isDarkModeActive() })
-    const bestWindowHours = updateSummaryAndWindow(elements, activeData, {
-      ...state,
-      isTomorrow: shouldShowTomorrow,
-    })
-    renderChartOnly(chart, activeData, shouldShowTomorrow, colors)
-    renderTableOnly(elements, activeData, shouldShowTomorrow, state.showAllHours, bestWindowHours)
+    const bestWindowHours = updateSummaryAndWindow(elements, activeData, state)
+    renderChartOnly(chart, activeData, isToday, colors)
+    renderTableOnly(elements, activeData, state, bestWindowHours)
+    syncDateControls(elements, state)
   }
 
-  // Tomorrow switch (updates chart + summary + table)
-  const switchInput = elements.switchControl?.querySelector<HTMLInputElement>('input[type="checkbox"]')
-  if (switchInput) {
-    switchInput.addEventListener(
-      'change',
-      () => {
-        state.isTomorrow = switchInput.checked
-        switchInput.setAttribute('aria-checked', String(switchInput.checked))
-        refreshAll()
-        announce(`Mostrando precios de ${state.isTomorrow ? 'mañana' : 'hoy'}.`)
-      },
-      { signal },
-    )
+  const selectDate = async (targetKey: string): Promise<void> => {
+    if (!parseDateKey(targetKey)) return
+    if (targetKey < MIN_DATE_KEY || targetKey > state.maxDateKey) return
+    if (targetKey === state.selectedDateKey && priceCache.has(targetKey)) return
+
+    pendingDateFetch?.abort()
+
+    const cached = priceCache.get(targetKey)
+    if (cached) {
+      state.selectedDateKey = targetKey
+      syncUrlDate(targetKey, state.todayKey)
+      refreshAll()
+      announce(`Mostrando precios del ${formatHumanDate(targetKey)}.`)
+      return
+    }
+
+    pendingDateFetch = new AbortController()
+    elements.dateNavigator?.setAttribute('aria-busy', 'true')
+    syncDateControls(elements, state, `Cargando datos del ${formatHumanDate(targetKey)}…`)
+
+    const result = await fetchREEPricesForDate(targetKey, pendingDateFetch.signal)
+    elements.dateNavigator?.setAttribute('aria-busy', 'false')
+
+    if (pendingDateFetch.signal.aborted) return
+
+    if (!result.ok || result.data.length === 0) {
+      syncDateControls(elements, state, `No se encontraron datos de REE para el ${formatHumanDate(targetKey)}.`)
+      announce(`No se pudieron cargar los precios del ${formatHumanDate(targetKey)}.`)
+      return
+    }
+
+    priceCache.set(targetKey, generateChartData(result.data))
+    state.selectedDateKey = targetKey
+    syncUrlDate(targetKey, state.todayKey)
+    refreshAll()
+    announce(`Mostrando precios del ${formatHumanDate(targetKey)}.`)
   }
+
+  // Date navigation buttons & native date input
+  elements.datePrev?.addEventListener(
+    'click',
+    () => {
+      void selectDate(addDaysToDateKey(state.selectedDateKey, -1))
+    },
+    { signal },
+  )
+
+  elements.dateNext?.addEventListener(
+    'click',
+    () => {
+      void selectDate(addDaysToDateKey(state.selectedDateKey, 1))
+    },
+    { signal },
+  )
+
+  elements.dateToday?.addEventListener(
+    'click',
+    () => {
+      void selectDate(state.todayKey)
+    },
+    { signal },
+  )
+
+  elements.datePicker?.addEventListener(
+    'change',
+    () => {
+      const picked = elements.datePicker?.value
+      if (picked) {
+        void selectDate(picked)
+      }
+    },
+    { signal },
+  )
 
   // Best consecutive window duration buttons (1h, 2h, 3h) — updates summary + table without redrawing chart
   elements.bestWindowButtons.forEach((btn) => {
@@ -250,27 +372,31 @@ export const bindAppEvents = (
   })
 
   // Toggle all 24h vs remaining hours in table — updates table only (instant, no chart flicker)
-  if (elements.allHoursToggle) {
-    elements.allHoursToggle.addEventListener(
-      'click',
-      () => {
-        state.showAllHours = !state.showAllHours
-        elements.allHoursToggle?.setAttribute('aria-pressed', String(state.showAllHours))
-        if (elements.allHoursToggle) {
-          elements.allHoursToggle.textContent = state.showAllHours ? 'Ver desde hora actual' : 'Ver las 24 horas'
-        }
-        refreshTableAndSummary()
-      },
-      { signal },
-    )
-  }
+  elements.allHoursToggle?.addEventListener(
+    'click',
+    () => {
+      state.showAllHours = !state.showAllHours
+      elements.allHoursToggle?.setAttribute('aria-pressed', String(state.showAllHours))
+      if (elements.allHoursToggle) {
+        elements.allHoursToggle.textContent = state.showAllHours ? 'Ver desde hora actual' : 'Ver las 24 horas'
+      }
+      refreshTableAndSummary()
+    },
+    { signal },
+  )
 
   // OS color scheme listener (updates chart colors)
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener(
     'change',
     () => {
-      const { activeData, shouldShowTomorrow } = getActiveContext()
-      renderChartOnly(chart, activeData, shouldShowTomorrow, getColors({ darkMode: isDarkModeActive() }))
+      const activeData = getActiveData()
+      if (!activeData) return
+      renderChartOnly(
+        chart,
+        activeData,
+        state.selectedDateKey === state.todayKey,
+        getColors({ darkMode: isDarkModeActive() }),
+      )
     },
     { signal },
   )
@@ -279,8 +405,14 @@ export const bindAppEvents = (
   window.addEventListener(
     'theme-mode-change',
     () => {
-      const { activeData, shouldShowTomorrow } = getActiveContext()
-      renderChartOnly(chart, activeData, shouldShowTomorrow, getColors({ darkMode: isDarkModeActive() }))
+      const activeData = getActiveData()
+      if (!activeData) return
+      renderChartOnly(
+        chart,
+        activeData,
+        state.selectedDateKey === state.todayKey,
+        getColors({ darkMode: isDarkModeActive() }),
+      )
     },
     { signal },
   )

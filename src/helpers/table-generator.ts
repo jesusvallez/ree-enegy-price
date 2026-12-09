@@ -62,8 +62,9 @@ export const buildPriceTableFragment = (prices: readonly number[], options: Tabl
     const hourTd = document.createElement('td')
     hourTd.className = 'measure text-ink'
     const hourWrap = document.createElement('span')
-    hourWrap.className = 'inline-flex items-center gap-2'
+    hourWrap.className = 'flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2'
     const hourText = document.createElement('span')
+    hourText.className = 'whitespace-nowrap'
     hourText.textContent = formatHourRange(hour, hour + 1)
     hourWrap.append(hourText)
     if (isCurrent) {
@@ -75,6 +76,7 @@ export const buildPriceTableFragment = (prices: readonly number[], options: Tabl
 
     // Period cell
     const periodTd = document.createElement('td')
+    periodTd.className = 'whitespace-nowrap'
     const periodWrap = document.createElement('span')
     periodWrap.className = 'inline-flex items-center gap-2 text-ink-2'
     const swatch = document.createElement('span')
@@ -87,7 +89,7 @@ export const buildPriceTableFragment = (prices: readonly number[], options: Tabl
 
     // Price cell
     const priceTd = document.createElement('td')
-    priceTd.className = `measure font-medium ${priceInkClass}`
+    priceTd.className = `measure whitespace-nowrap font-medium ${priceInkClass}`
     const priceText = document.createElement('span')
     priceText.textContent = formatPriceEurKwh(price)
     priceTd.append(priceText)
@@ -102,7 +104,7 @@ export const buildPriceTableFragment = (prices: readonly number[], options: Tabl
 
     // Diff cell
     const diffTd = document.createElement('td')
-    diffTd.className = 'measure text-right text-muted'
+    diffTd.className = 'measure whitespace-nowrap text-right text-muted'
     diffTd.textContent = diffWithSign
 
     tr.append(hourTd, periodTd, priceTd, diffTd)

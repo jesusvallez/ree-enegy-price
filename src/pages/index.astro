@@ -1,11 +1,11 @@
 ---
 import BestWindowFinder from '~/components/BestWindowFinder.astro'
+import DateNavigator from '~/components/DateNavigator.astro'
 import EnergyTable from '~/components/EnergyTable.astro'
 import Footer from '~/components/Footer.astro'
 import LightSchedule from '~/components/LightSchedule.astro'
 import PriceChart from '~/components/PriceChart.astro'
 import SummaryRail from '~/components/SummaryRail.astro'
-import SwitchControl from '~/components/SwitchControl.astro'
 import TopBar from '~/components/TopBar.astro'
 import Layout from '~/layouts/Layout.astro'
 ---
@@ -34,12 +34,7 @@ import Layout from '~/layouts/Layout.astro'
       </div>
 
       <div class="lg:col-span-5 lg:justify-self-end">
-        <SwitchControl
-          id="switch-control"
-          label="Precio para mañana"
-          description="Activa esta opción para consultar el precio de la electricidad para mañana."
-          defaultHidden={true}
-        />
+        <DateNavigator />
       </div>
     </section>
 
@@ -60,14 +55,24 @@ import Layout from '~/layouts/Layout.astro'
 </Layout>
 
 <script>
-  import { getPrices, getTimezoneLabel, isDarkModeActive } from '~/helpers'
-  import { fetchREEPrices } from '~/helpers/api'
+  import type { ChartData } from '~/@types'
+  import {
+    addDaysToDateKey,
+    getPrices,
+    getTimezoneLabel,
+    getTodayKey,
+    isDarkModeActive,
+    MIN_DATE_KEY,
+    parseDateKey,
+  } from '~/helpers'
+  import { fetchREEPrices, fetchREEPricesForDate } from '~/helpers/api'
   import { generateAnnotations, generateChartConfig, generateChartData, getColors } from '~/helpers/chart-generator'
   import {
     type AppElements,
     type AppState,
     bindAppEvents,
     setupThemeSwitcher,
+    syncDateControls,
     updateSummaryAndWindow,
   } from '~/helpers/events-listeners'
   import { buildPriceTableFragment } from '~/helpers/table-generator'
@@ -89,8 +94,14 @@ import Layout from '~/layouts/Layout.astro'
 
   const elements: AppElements = {
     table: $<HTMLTableSectionElement>('#table'),
-    switchControl: $<HTMLElement>('#switch-control'),
     statusLive: $<HTMLElement>('#status-live'),
+    dateNavigator: $<HTMLElement>('#date-navigator'),
+    datePrev: $<HTMLButtonElement>('#date-prev'),
+    dateNext: $<HTMLButtonElement>('#date-next'),
+    dateToday: $<HTMLButtonElement>('#date-today'),
+    datePicker: $<HTMLInputElement>('#date-picker'),
+    dateHint: $<HTMLElement>('#date-hint'),
+    summaryCurrentLabel: $<HTMLElement>('#summary-current-label'),
     summaryCurrentPrice: $<HTMLElement>('#summary-current-price'),
     summaryCurrentMeta: $<HTMLElement>('#summary-current-meta'),
     summaryMinPrice: $<HTMLElement>('#summary-min-price'),
@@ -103,12 +114,6 @@ import Layout from '~/layouts/Layout.astro'
     bestWindowPrice: $<HTMLElement>('#best-window-price'),
     bestWindowButtons: document.querySelectorAll<HTMLButtonElement>('[data-window-hours]'),
     allHoursToggle: $<HTMLButtonElement>('#toggle-all-hours'),
-  }
-
-  const state: AppState = {
-    isTomorrow: false,
-    windowDuration: 2,
-    showAllHours: false,
   }
 
   let activeChart: ApexCharts | null = null
@@ -124,6 +129,19 @@ import Layout from '~/layouts/Layout.astro'
     td.textContent = message
     tr.append(td)
     elements.table.replaceChildren(tr)
+  }
+
+  const getInitialDateFromUrl = (maxDateKey: string, todayKey: string): string => {
+    try {
+      const param = new URLSearchParams(window.location.search).get('date')
+      if (param && parseDateKey(param) && param >= MIN_DATE_KEY && param <= maxDateKey) {
+        return param
+      }
+    } catch {
+      // Ignore URL parsing errors
+    }
+
+    return todayKey
   }
 
   const loadData = async (): Promise<void> => {
@@ -142,7 +160,10 @@ import Layout from '~/layouts/Layout.astro'
       return
     }
 
+    const todayKey = getTodayKey()
+    const tomorrowKey = addDaysToDateKey(todayKey, 1)
     const { prices, tomorrowPrices } = getPrices(result.data)
+
     if (!prices.length) {
       CHART?.setAttribute('hidden', '')
       CHART_ERROR?.removeAttribute('hidden')
@@ -150,17 +171,45 @@ import Layout from '~/layouts/Layout.astro'
       return
     }
 
-    if (tomorrowPrices.length > 0 && elements.switchControl) {
-      elements.switchControl.removeAttribute('style')
+    const hasTomorrowPrices = tomorrowPrices.length > 0
+    const maxDateKey = hasTomorrowPrices ? tomorrowKey : todayKey
+
+    const priceCache = new Map<string, ChartData>([[todayKey, generateChartData(prices)]])
+    if (hasTomorrowPrices) {
+      priceCache.set(tomorrowKey, generateChartData(tomorrowPrices))
     }
 
-    const todayData = generateChartData(prices)
-    const tomorrowData = generateChartData(tomorrowPrices)
-    const colors = getColors({ darkMode: isDarkModeActive() })
+    let selectedDateKey = getInitialDateFromUrl(maxDateKey, todayKey)
 
-    const bestWindowHours = updateSummaryAndWindow(elements, todayData, state)
-    const { xAxis, yAxis } = generateAnnotations({ avgPrice: todayData.avgPrice, colors })
-    const todayChartConfig = generateChartConfig({ ...todayData, colors })
+    // If URL requested a historical date, fetch it before first chart render
+    if (!priceCache.has(selectedDateKey)) {
+      const historical = await fetchREEPricesForDate(selectedDateKey, fetchController.signal)
+      if (historical.ok && historical.data.length > 0) {
+        priceCache.set(selectedDateKey, generateChartData(historical.data))
+      } else {
+        selectedDateKey = todayKey
+      }
+    }
+
+    const state: AppState = {
+      selectedDateKey,
+      todayKey,
+      maxDateKey,
+      hasTomorrowPrices,
+      windowDuration: 2,
+      showAllHours: false,
+    }
+
+    const initialData = priceCache.get(selectedDateKey)
+    if (!initialData) return
+
+    const isToday = selectedDateKey === todayKey
+    const colors = getColors({ darkMode: isDarkModeActive() })
+    const bestWindowHours = updateSummaryAndWindow(elements, initialData, state)
+    const { xAxis, yAxis } = generateAnnotations({ avgPrice: initialData.avgPrice, colors })
+    const chartConfig = generateChartConfig({ ...initialData, colors })
+
+    syncDateControls(elements, state)
 
     eventsController?.abort()
     activeChart?.destroy()
@@ -168,23 +217,30 @@ import Layout from '~/layouts/Layout.astro'
     const { default: ApexCharts } = await import('apexcharts')
     if (!CHART) return
 
-    activeChart = new ApexCharts(CHART, todayChartConfig)
+    activeChart = new ApexCharts(CHART, chartConfig)
     await activeChart.render()
-    activeChart.addXaxisAnnotation(xAxis)
+    if (isToday) {
+      activeChart.addXaxisAnnotation(xAxis)
+    }
     activeChart.addYaxisAnnotation(yAxis)
 
     CHART_LOADER?.remove()
 
+    if (elements.allHoursToggle) {
+      elements.allHoursToggle.disabled = !isToday
+    }
+
     if (elements.table) {
-      const fragment = buildPriceTableFragment(prices, {
-        todayPrices: true,
-        showAllHours: state.showAllHours,
+      const fragment = buildPriceTableFragment(initialData.series, {
+        todayPrices: isToday,
+        showAllHours: isToday ? state.showAllHours : true,
         bestWindowHours,
+        targetDate: parseDateKey(selectedDateKey) ?? new Date(),
       })
       elements.table.replaceChildren(fragment)
     }
 
-    eventsController = bindAppEvents(activeChart, elements, todayData, tomorrowData, state)
+    eventsController = bindAppEvents(activeChart, elements, priceCache, state)
   }
 
   RETRY_BTN?.addEventListener('click', () => {

@@ -1,0 +1,52 @@
+---
+import { MIN_DATE_KEY } from '~/helpers'
+---
+
+<div id="date-navigator" class="well p-4" aria-busy="false">
+  <div class="flex flex-wrap items-center gap-2">
+    <button type="button" id="date-prev" class="btn px-3" aria-label="Día anterior" title="Día anterior">
+      <svg
+        aria-hidden="true"
+        focusable="false"
+        viewBox="0 0 24 24"
+        width="16"
+        height="16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="square"
+      >
+        <path d="M15 6l-6 6l6 6"></path>
+      </svg>
+    </button>
+
+    <label for="date-picker" class="visually-hidden">
+      Seleccionar fecha
+    </label>
+    <input type="date" id="date-picker" min={MIN_DATE_KEY} class="date-input measure" />
+
+    <button type="button" id="date-next" class="btn px-3" aria-label="Día siguiente" title="Día siguiente" disabled>
+      <svg
+        aria-hidden="true"
+        focusable="false"
+        viewBox="0 0 24 24"
+        width="16"
+        height="16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="square"
+      >
+        <path d="M9 6l6 6l-6 6"></path>
+      </svg>
+    </button>
+
+    <button type="button" id="date-today" class="btn" disabled>
+      Hoy
+    </button>
+  </div>
+
+  <p id="date-hint" class="mt-2 min-h-5 text-xs text-muted">
+    Comprobando disponibilidad de mañana…
+  </p>
+</div>

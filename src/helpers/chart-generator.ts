@@ -72,7 +72,8 @@ export const generateChartConfig = ({
     ],
     chart: {
       type: 'bar',
-      height: 340,
+      height: 320,
+      parentHeightOffset: 0,
       background: 'transparent',
       toolbar: {
         show: false,
@@ -141,6 +142,12 @@ export const generateChartConfig = ({
       show: true,
       borderColor: gridColor,
       strokeDashArray: 0,
+      padding: {
+        top: 4,
+        right: 8,
+        bottom: 0,
+        left: 4,
+      },
       xaxis: {
         lines: {
           show: false,
@@ -165,12 +172,25 @@ export const generateChartConfig = ({
       {
         breakpoint: 768,
         options: {
+          chart: {
+            height: 250,
+            parentHeightOffset: 0,
+          },
+          grid: {
+            padding: {
+              top: 4,
+              right: 4,
+              bottom: -8,
+              left: 0,
+            },
+          },
           yaxis: {
             show: true,
             max,
             min,
             tickAmount: Math.min(tick, 5),
             labels: {
+              offsetX: -6,
               style: {
                 colors: mutedColor,
                 fontSize: '11px',
@@ -182,10 +202,14 @@ export const generateChartConfig = ({
           },
           xaxis: {
             labels: {
+              rotate: -45,
               rotateAlways: true,
+              hideOverlappingLabels: false,
+              maxHeight: 34,
+              offsetY: -2,
               style: {
                 colors: mutedColor,
-                fontSize: '11px',
+                fontSize: '10px',
                 fontFamily: 'var(--font-outlier)',
                 fontWeight: 400,
               },
@@ -237,18 +261,6 @@ export const generateAnnotations = ({
     y: avgPrice,
     borderColor: annotationsColor,
     strokeDashArray: 4,
-    label: {
-      text: `Media ${(avgPrice / 1000).toFixed(3)} €/kWh`,
-      position: 'left',
-      borderColor: annotationsColor,
-      style: {
-        color: textColor,
-        background: currentHourBgColor,
-        fontFamily: 'var(--font-outlier)',
-        fontSize: '11px',
-        fontWeight: 400,
-      },
-    },
   }
 
   return { xAxis, yAxis }

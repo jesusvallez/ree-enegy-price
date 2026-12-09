@@ -1,5 +1,5 @@
 import type { FetchResult, Included, REE, Value } from '~/@types'
-import { generateURL } from '~/helpers'
+import { extractPricesForDate, generateURL, generateURLForRange } from '~/helpers'
 
 const REQUEST_TIMEOUT_MS = 10_000
 
@@ -21,10 +21,7 @@ const isREEIncluded = (value: unknown): value is Included =>
 export const isREEResponse = (data: unknown): data is REE =>
   isRecord(data) && Array.isArray(data.included) && data.included.every(isREEIncluded)
 
-/**
- * Fetches real-time PVPC electricity prices from REE with timeout and runtime schema validation
- */
-export const fetchREEPrices = async (signal?: AbortSignal): Promise<FetchResult<REE>> => {
+const fetchREEFromURL = async (url: string, signal?: AbortSignal): Promise<FetchResult<REE>> => {
   const controller = new AbortController()
   const timeoutId = window.setTimeout(() => controller.abort(new Error('Request timed out')), REQUEST_TIMEOUT_MS)
 
@@ -32,7 +29,7 @@ export const fetchREEPrices = async (signal?: AbortSignal): Promise<FetchResult<
   signal?.addEventListener('abort', onExternalAbort, { once: true })
 
   try {
-    const response = await fetch(generateURL(), { signal: controller.signal })
+    const response = await fetch(url, { signal: controller.signal })
     if (!response.ok) {
       return { ok: false, error: new Error(`REE API responded with HTTP ${response.status}`) }
     }
@@ -49,5 +46,27 @@ export const fetchREEPrices = async (signal?: AbortSignal): Promise<FetchResult<
   } finally {
     window.clearTimeout(timeoutId)
     signal?.removeEventListener('abort', onExternalAbort)
+  }
+}
+
+/**
+ * Fetches today and tomorrow's PVPC electricity prices from REE
+ */
+export const fetchREEPrices = (signal?: AbortSignal): Promise<FetchResult<REE>> =>
+  fetchREEFromURL(generateURL(), signal)
+
+/**
+ * Fetches hourly PVPC prices for a single historical or future YYYY-MM-DD key
+ */
+export const fetchREEPricesForDate = async (
+  dateKey: string,
+  signal?: AbortSignal,
+): Promise<FetchResult<readonly number[]>> => {
+  const result = await fetchREEFromURL(generateURLForRange(dateKey, dateKey), signal)
+  if (!result.ok) return result
+
+  return {
+    ok: true,
+    data: extractPricesForDate(dateKey, result.data),
   }
 }
