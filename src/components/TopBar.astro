@@ -1,4 +1,6 @@
 ---
+import { GEO_ZONES } from '~/helpers'
+
 const themeOptions = [
   { mode: 'auto', label: 'Auto', pressed: true },
   { mode: 'light', label: 'Claro', pressed: false },
@@ -8,9 +10,36 @@ const themeOptions = [
 
 <header class="border-b border-rule bg-paper">
   <div class="container flex flex-wrap items-center justify-between gap-4 py-4">
-    <div class="flex items-center gap-3">
+    <div class="flex flex-wrap items-center gap-2.5">
       <span class="tariff-swatch tariff-swatch--valle" aria-hidden="true"></span>
       <span class="text-sm font-medium text-ink">PVPC España</span>
+      <span class="text-rule" aria-hidden="true">
+        /
+      </span>
+      <label for="geo-zone" class="visually-hidden">
+        Zona horaria de España
+      </label>
+      <span class="geo-select-wrap">
+        <select id="geo-zone" class="geo-select" title="Cambiar zona geográfica y huso horario">
+          {GEO_ZONES.map((zone) => (
+            <option value={zone.id}>{zone.label}</option>
+          ))}
+        </select>
+        <svg
+          aria-hidden="true"
+          focusable="false"
+          viewBox="0 0 24 24"
+          width="12"
+          height="12"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="square"
+          class="geo-select__chevron"
+        >
+          <path d="M6 9l6 6l6 -6"></path>
+        </svg>
+      </span>
       <span id="tz-badge" class="measure text-xs text-muted">
         CET
       </span>

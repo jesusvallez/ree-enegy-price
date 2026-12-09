@@ -130,6 +130,56 @@
     cursor: not-allowed;
   }
 
+  /* Discreet top-bar geo zone selector */
+  .geo-select-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    color: var(--color-muted);
+    transition: color var(--dur-short) var(--ease-out);
+  }
+
+  .geo-select-wrap:hover,
+  .geo-select-wrap:focus-within {
+    color: var(--color-ink);
+  }
+
+  .geo-select {
+    appearance: none;
+    field-sizing: content;
+    min-height: 28px;
+    padding: 0 calc(var(--space-md) + 2px) 0 var(--space-2xs);
+    border: 0;
+    border-bottom: var(--rule-hair) solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font-size: var(--text-xs);
+    cursor: pointer;
+    transition: border-color var(--dur-short) var(--ease-out);
+  }
+
+  .geo-select:hover {
+    border-bottom-color: var(--color-rule);
+  }
+
+  .geo-select:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  .geo-select option {
+    background: var(--color-paper);
+    color: var(--color-ink);
+  }
+
+  .geo-select__chevron {
+    position: absolute;
+    right: 2px;
+    pointer-events: none;
+    opacity: 0.7;
+  }
+
   .btn--primary {
     background: var(--color-accent);
     border-color: var(--color-accent);
@@ -371,6 +421,7 @@
   @media (prefers-reduced-motion: reduce) {
     .btn,
     .date-input,
+    .geo-select,
     .seg__btn,
     .switch-track,
     .switch-thumb {

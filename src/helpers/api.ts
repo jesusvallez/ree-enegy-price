@@ -1,5 +1,5 @@
 import type { FetchResult, HourlyPrice, Included, REE, Value } from '~/@types'
-import { extractPricesForDate, generateURL, generateURLForRange } from '~/helpers'
+import { DEFAULT_TIME_ZONE, extractPricesForDate, generateURL, generateURLForRange } from '~/helpers'
 
 const REQUEST_TIMEOUT_MS = 10_000
 
@@ -52,8 +52,8 @@ const fetchREEFromURL = async (url: string, signal?: AbortSignal): Promise<Fetch
 /**
  * Fetches today and tomorrow's PVPC electricity prices from REE
  */
-export const fetchREEPrices = (signal?: AbortSignal): Promise<FetchResult<REE>> =>
-  fetchREEFromURL(generateURL(), signal)
+export const fetchREEPrices = (signal?: AbortSignal, timeZone = DEFAULT_TIME_ZONE): Promise<FetchResult<REE>> =>
+  fetchREEFromURL(generateURL(timeZone), signal)
 
 /**
  * Fetches hourly PVPC prices for a single historical or future YYYY-MM-DD key
@@ -61,12 +61,13 @@ export const fetchREEPrices = (signal?: AbortSignal): Promise<FetchResult<REE>> 
 export const fetchREEPricesForDate = async (
   dateKey: string,
   signal?: AbortSignal,
+  timeZone = DEFAULT_TIME_ZONE,
 ): Promise<FetchResult<readonly HourlyPrice[]>> => {
-  const result = await fetchREEFromURL(generateURLForRange(dateKey, dateKey), signal)
+  const result = await fetchREEFromURL(generateURLForRange(dateKey, dateKey, timeZone), signal)
   if (!result.ok) return result
 
   return {
     ok: true,
-    data: extractPricesForDate(dateKey, result.data),
+    data: extractPricesForDate(dateKey, result.data, timeZone),
   }
 }

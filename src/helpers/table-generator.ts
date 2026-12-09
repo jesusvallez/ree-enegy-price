@@ -1,5 +1,6 @@
 import type { HourlyPrice } from '~/@types'
 import {
+  DEFAULT_TIME_ZONE,
   findCurrentSlotIndex,
   formatPriceEurKwh,
   generateHourlyPriceData,
@@ -12,6 +13,7 @@ export interface TableOptions {
   readonly showAllHours?: boolean
   readonly bestWindowIndices?: readonly number[]
   readonly targetDate?: Date
+  readonly timeZone?: string
 }
 
 const createBadge = (label: string): HTMLSpanElement => {
@@ -29,11 +31,17 @@ export const buildPriceTableFragment = (
   slots: readonly HourlyPrice[],
   options: TableOptions = {},
 ): DocumentFragment => {
-  const { todayPrices = false, showAllHours = false, bestWindowIndices = [], targetDate = new Date() } = options
+  const {
+    todayPrices = false,
+    showAllHours = false,
+    bestWindowIndices = [],
+    targetDate = new Date(),
+    timeZone = DEFAULT_TIME_ZONE,
+  } = options
   const pricesByHour = generateHourlyPriceData(slots)
   const fragment = document.createDocumentFragment()
 
-  const currentSlotIndex = findCurrentSlotIndex(slots)
+  const currentSlotIndex = findCurrentSlotIndex(slots, Date.now(), timeZone)
   const bestSet = new Set(bestWindowIndices)
 
   pricesByHour.forEach((slot, index) => {

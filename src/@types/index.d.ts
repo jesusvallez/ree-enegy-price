@@ -2,6 +2,14 @@ export type TariffPeriod = 'valle' | 'llano' | 'punta'
 
 export type ThemeMode = 'auto' | 'light' | 'dark'
 
+export type GeoZone = 'peninsula' | 'baleares' | 'canarias' | 'ceuta-melilla'
+
+export interface GeoZoneConfig {
+  readonly id: GeoZone
+  readonly label: string
+  readonly timeZone: 'Europe/Madrid' | 'Atlantic/Canary'
+}
+
 export type WindowDuration = 1 | 2 | 3
 
 export interface REE {

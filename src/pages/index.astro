@@ -55,16 +55,18 @@ import Layout from '~/layouts/Layout.astro'
 </Layout>
 
 <script>
-  import type { ChartData } from '~/@types'
+  import type { ChartData, GeoZone } from '~/@types'
   import {
     addDaysToDateKey,
     findCurrentSlotIndex,
+    getGeoZoneConfig,
     getPrices,
     getTimezoneLabel,
     getTodayKey,
     isDarkModeActive,
     MIN_DATE_KEY,
     parseDateKey,
+    readInitialGeoZone,
   } from '~/helpers'
   import { fetchREEPrices, fetchREEPricesForDate } from '~/helpers/api'
   import { generateAnnotations, generateChartConfig, generateChartData, getColors } from '~/helpers/chart-generator'
@@ -83,10 +85,7 @@ import Layout from '~/layouts/Layout.astro'
   // Initialize theme switcher immediately (independent of API)
   setupThemeSwitcher(document.querySelectorAll<HTMLButtonElement>('[data-theme-mode]'))
 
-  const tzBadge = $('#tz-badge')
-  if (tzBadge) {
-    tzBadge.textContent = getTimezoneLabel()
-  }
+  let activeGeoZone: GeoZone = readInitialGeoZone()
 
   const CHART = $<HTMLDivElement>('#chart')
   const CHART_LOADER = $('#chart-loader')
@@ -96,6 +95,8 @@ import Layout from '~/layouts/Layout.astro'
   const elements: AppElements = {
     table: $<HTMLTableSectionElement>('#table'),
     statusLive: $<HTMLElement>('#status-live'),
+    tzBadge: $<HTMLElement>('#tz-badge'),
+    geoZoneSelect: $<HTMLSelectElement>('#geo-zone'),
     dateNavigator: $<HTMLElement>('#date-navigator'),
     datePrev: $<HTMLButtonElement>('#date-prev'),
     dateNext: $<HTMLButtonElement>('#date-next'),
@@ -145,14 +146,29 @@ import Layout from '~/layouts/Layout.astro'
     return todayKey
   }
 
+  const syncGeoControls = (zone: GeoZone): void => {
+    const config = getGeoZoneConfig(zone)
+    if (elements.geoZoneSelect) {
+      elements.geoZoneSelect.value = config.id
+    }
+    if (elements.tzBadge) {
+      elements.tzBadge.textContent = getTimezoneLabel(config.timeZone)
+    }
+  }
+
+  syncGeoControls(activeGeoZone)
+
   const loadData = async (): Promise<void> => {
     fetchController?.abort()
     fetchController = new AbortController()
 
+    const { timeZone } = getGeoZoneConfig(activeGeoZone)
+    syncGeoControls(activeGeoZone)
+
     CHART_ERROR?.setAttribute('hidden', '')
     CHART?.removeAttribute('hidden')
 
-    const result = await fetchREEPrices(fetchController.signal)
+    const result = await fetchREEPrices(fetchController.signal, timeZone)
     if (!result.ok) {
       console.error('Error fetching REE data:', result.error)
       CHART?.setAttribute('hidden', '')
@@ -161,9 +177,9 @@ import Layout from '~/layouts/Layout.astro'
       return
     }
 
-    const todayKey = getTodayKey()
+    const todayKey = getTodayKey(timeZone)
     const tomorrowKey = addDaysToDateKey(todayKey, 1)
-    const { prices, tomorrowPrices } = getPrices(result.data)
+    const { prices, tomorrowPrices } = getPrices(result.data, timeZone)
 
     if (!prices.length) {
       CHART?.setAttribute('hidden', '')
@@ -184,7 +200,7 @@ import Layout from '~/layouts/Layout.astro'
 
     // If URL requested a historical date, fetch it before first chart render
     if (!priceCache.has(selectedDateKey)) {
-      const historical = await fetchREEPricesForDate(selectedDateKey, fetchController.signal)
+      const historical = await fetchREEPricesForDate(selectedDateKey, fetchController.signal, timeZone)
       if (historical.ok && historical.data.length > 0) {
         priceCache.set(selectedDateKey, generateChartData(historical.data))
       } else {
@@ -197,6 +213,8 @@ import Layout from '~/layouts/Layout.astro'
       todayKey,
       maxDateKey,
       hasTomorrowPrices,
+      geoZone: activeGeoZone,
+      timeZone,
       windowDuration: 2,
       showAllHours: false,
     }
@@ -207,7 +225,7 @@ import Layout from '~/layouts/Layout.astro'
     const isToday = selectedDateKey === todayKey
     const colors = getColors({ darkMode: isDarkModeActive() })
     const bestWindowIndices = updateSummaryAndWindow(elements, initialData, state)
-    const currentSlot = initialData.pricesByHour[findCurrentSlotIndex(initialData.pricesByHour)]
+    const currentSlot = initialData.pricesByHour[findCurrentSlotIndex(initialData.pricesByHour, Date.now(), timeZone)]
     const { xAxis, yAxis } = generateAnnotations({
       avgPrice: initialData.avgPrice,
       colors,
@@ -245,11 +263,15 @@ import Layout from '~/layouts/Layout.astro'
         showAllHours: isToday ? state.showAllHours : true,
         bestWindowIndices,
         targetDate: parseDateKey(selectedDateKey) ?? new Date(),
+        timeZone,
       })
       elements.table.replaceChildren(fragment)
     }
 
-    eventsController = bindAppEvents(activeChart, elements, priceCache, state)
+    eventsController = bindAppEvents(activeChart, elements, priceCache, state, (nextZone) => {
+      activeGeoZone = nextZone
+      void loadData()
+    })
   }
 
   RETRY_BTN?.addEventListener('click', () => {

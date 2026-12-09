@@ -1,5 +1,7 @@
 import type {
   BestWindow,
+  GeoZone,
+  GeoZoneConfig,
   HourlyPrice,
   Included,
   PriceByHour,
@@ -13,6 +15,42 @@ const INTERVAL = 20
 const NUM_HIGHLIGHT = 4
 
 export const MIN_DATE_KEY = '2021-06-01'
+export const DEFAULT_TIME_ZONE = 'Europe/Madrid'
+
+export const GEO_ZONES = [
+  { id: 'peninsula', label: 'Península', timeZone: 'Europe/Madrid' },
+  { id: 'baleares', label: 'Baleares', timeZone: 'Europe/Madrid' },
+  { id: 'canarias', label: 'Canarias', timeZone: 'Atlantic/Canary' },
+  { id: 'ceuta-melilla', label: 'Ceuta y Melilla', timeZone: 'Europe/Madrid' },
+] as const satisfies readonly GeoZoneConfig[]
+
+export const isGeoZone = (value: unknown): value is GeoZone =>
+  typeof value === 'string' && GEO_ZONES.some((zone) => zone.id === value)
+
+export const getGeoZoneConfig = (zone: GeoZone): GeoZoneConfig =>
+  GEO_ZONES.find((item) => item.id === zone) ?? GEO_ZONES[0]
+
+export const detectDefaultGeoZone = (): GeoZone => {
+  try {
+    const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone
+    if (browserTz === 'Atlantic/Canary') return 'canarias'
+  } catch {
+    // Fallback to peninsula
+  }
+
+  return 'peninsula'
+}
+
+export const readInitialGeoZone = (): GeoZone => {
+  try {
+    const saved = localStorage.getItem('geo-zone')
+    if (isGeoZone(saved)) return saved
+  } catch {
+    // Ignore storage restrictions
+  }
+
+  return detectDefaultGeoZone()
+}
 
 export const TARIFF_LABELS = {
   valle: 'Valle',
@@ -43,14 +81,49 @@ const adjustMinMax = (min: number, max: number): { readonly min: number; readonl
 const getTickAmount = (min: number, max: number): number => Math.max(1, (max - min) / INTERVAL)
 
 /**
- * Formats a Date as a local YYYY-MM-DD key
+ * Formats a Date as a YYYY-MM-DD key in the given IANA timeZone
  */
-const formatDate = (date: Date): string => {
+const formatDate = (date: Date, timeZone = DEFAULT_TIME_ZONE): string => {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(date)
+
+    const year = parts.find((p) => p.type === 'year')?.value
+    const month = parts.find((p) => p.type === 'month')?.value
+    const day = parts.find((p) => p.type === 'day')?.value
+    if (year && month && day) return `${year}-${month}-${day}`
+  } catch {
+    // Fallback to local Date formatting
+  }
+
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
 
   return `${year}-${month}-${day}`
+}
+
+/**
+ * Returns the 0-23 wall-clock hour of a Date in the given IANA timeZone
+ */
+const getHourInTimeZone = (date: Date, timeZone = DEFAULT_TIME_ZONE): number => {
+  try {
+    const hourPart = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hour: '2-digit',
+      hourCycle: 'h23',
+    }).format(date)
+    const parsed = Number.parseInt(hourPart, 10)
+    if (!Number.isNaN(parsed)) return parsed === 24 ? 0 : parsed
+  } catch {
+    // Fallback to local hour
+  }
+
+  return date.getHours()
 }
 
 /**
@@ -73,9 +146,9 @@ export const parseDateKey = (dateKey: string): Date | null => {
 }
 
 /**
- * Returns today's local YYYY-MM-DD key
+ * Returns today's YYYY-MM-DD key in the given IANA timeZone
  */
-export const getTodayKey = (): string => formatDate(new Date())
+export const getTodayKey = (timeZone = DEFAULT_TIME_ZONE): string => formatDate(new Date(), timeZone)
 
 /**
  * Adds a number of days to a YYYY-MM-DD key and returns the new key
@@ -83,8 +156,11 @@ export const getTodayKey = (): string => formatDate(new Date())
 export const addDaysToDateKey = (dateKey: string, deltaDays: number): string => {
   const base = parseDateKey(dateKey) ?? new Date()
   const next = new Date(base.getFullYear(), base.getMonth(), base.getDate() + deltaDays)
+  const year = next.getFullYear()
+  const month = String(next.getMonth() + 1).padStart(2, '0')
+  const day = String(next.getDate()).padStart(2, '0')
 
-  return formatDate(next)
+  return `${year}-${month}-${day}`
 }
 
 /**
@@ -102,9 +178,9 @@ export const formatHumanDate = (dateKey: string): string => {
 }
 
 /**
- * Gets the current hour (0-23)
+ * Gets the current hour (0-23) in the given IANA timeZone
  */
-const getCurrentHour = (): number => new Date().getHours()
+const getCurrentHour = (timeZone = DEFAULT_TIME_ZONE): number => getHourInTimeZone(new Date(), timeZone)
 
 /**
  * Formats a price in €/MWh as €/kWh with 3 decimals
@@ -122,16 +198,16 @@ export const formatHourRange = (startHour: number, endHour: number): string => {
 }
 
 /**
- * Returns the short timezone abbreviation (e.g. CET / CEST)
+ * Returns the short timezone abbreviation (e.g. CET / CEST / WET / WEST)
  */
-export const getTimezoneLabel = (date = new Date()): string => {
+export const getTimezoneLabel = (timeZone = DEFAULT_TIME_ZONE, date = new Date()): string => {
   try {
-    const parts = new Intl.DateTimeFormat('es-ES', { timeZoneName: 'short' }).formatToParts(date)
+    const parts = new Intl.DateTimeFormat('es-ES', { timeZone, timeZoneName: 'short' }).formatToParts(date)
     const tz = parts.find((part) => part.type === 'timeZoneName')?.value
 
-    return tz ?? 'CET'
+    return tz ?? (timeZone === 'Atlantic/Canary' ? 'WET' : 'CET')
   } catch {
-    return 'CET'
+    return timeZone === 'Atlantic/Canary' ? 'WET' : 'CET'
   }
 }
 
@@ -170,13 +246,17 @@ export const formatSlotWindowRange = (startSlot: HourlyPrice, endSlot: HourlyPri
 /**
  * Finds the active slot index for a given timestamp (handles 23h and 25h DST days accurately)
  */
-export const findCurrentSlotIndex = (slots: readonly HourlyPrice[], nowMs = Date.now()): number => {
+export const findCurrentSlotIndex = (
+  slots: readonly HourlyPrice[],
+  nowMs = Date.now(),
+  timeZone = DEFAULT_TIME_ZONE,
+): number => {
   if (!slots.length) return 0
 
   const exactIndex = slots.findIndex((slot) => nowMs >= slot.timestamp && nowMs < slot.timestamp + ONE_HOUR_MS)
   if (exactIndex !== -1) return exactIndex
 
-  const currentHour = new Date(nowMs).getHours()
+  const currentHour = getHourInTimeZone(new Date(nowMs), timeZone)
   const hourIndex = slots.findIndex((slot) => slot.hour === currentHour)
 
   return hourIndex !== -1 ? hourIndex : 0
@@ -233,8 +313,8 @@ export const findBestWindow = (
 /**
  * Gets the current date and tomorrow's date in ISO 8601 format
  */
-const getDateRange = (): { readonly startDate: string; readonly endDate: string } => {
-  const todayKey = getTodayKey()
+const getDateRange = (timeZone = DEFAULT_TIME_ZONE): { readonly startDate: string; readonly endDate: string } => {
+  const todayKey = getTodayKey(timeZone)
   const tomorrowKey = addDaysToDateKey(todayKey, 1)
 
   return {
@@ -261,9 +341,10 @@ export const generateHourlyPriceData = (slots: readonly HourlyPrice[]): PriceByH
 }
 
 /**
- * Extracts hourly price slots for a given YYYY-MM-DD key (preserving real hours on 23h and 25h DST days)
+ * Extracts hourly price slots for a given YYYY-MM-DD key in the target timeZone
+ * (preserving real hours on 23h and 25h DST days)
  */
-export const extractPricesForDate = (dateKey: string, data: REE): HourlyPrice[] => {
+export const extractPricesForDate = (dateKey: string, data: REE, timeZone = DEFAULT_TIME_ZONE): HourlyPrice[] => {
   const pricesData: Included | undefined = data.included.find((item) => item.type === 'PVPC')
   if (!pricesData) return []
 
@@ -274,8 +355,8 @@ export const extractPricesForDate = (dateKey: string, data: REE): HourlyPrice[] 
         price: entry.value,
         datetime: entry.datetime,
         timestamp: date.getTime(),
-        dateKey: formatDate(date),
-        hour: date.getHours(),
+        dateKey: formatDate(date, timeZone),
+        hour: getHourInTimeZone(date, timeZone),
       }
     })
     .filter((entry) => !Number.isNaN(entry.timestamp) && entry.dateKey === dateKey)
@@ -322,29 +403,37 @@ export const extractPricesForDate = (dateKey: string, data: REE): HourlyPrice[] 
 }
 
 /**
- * Extracts current and tomorrow's prices from REE data
+ * Extracts current and tomorrow's prices from REE data in the target timeZone
  */
-export const getPrices = (data: REE): { readonly prices: HourlyPrice[]; readonly tomorrowPrices: HourlyPrice[] } => {
-  const todayKey = getTodayKey()
+export const getPrices = (
+  data: REE,
+  timeZone = DEFAULT_TIME_ZONE,
+): { readonly prices: HourlyPrice[]; readonly tomorrowPrices: HourlyPrice[] } => {
+  const todayKey = getTodayKey(timeZone)
   const tomorrowKey = addDaysToDateKey(todayKey, 1)
 
   return {
-    prices: extractPricesForDate(todayKey, data),
-    tomorrowPrices: extractPricesForDate(tomorrowKey, data),
+    prices: extractPricesForDate(todayKey, data, timeZone),
+    tomorrowPrices: extractPricesForDate(tomorrowKey, data, timeZone),
   }
 }
 
 /**
- * Generates the REE API URL for a given start and end YYYY-MM-DD key
+ * Generates the REE API URL for a given start and end YYYY-MM-DD key.
+ * For Atlantic/Canary (1 h behind CET/CEST), extends end_date into the next day
+ * so the 23:00-24:00 WET slot (00:00 CET) is included.
  */
-export const generateURLForRange = (startKey: string, endKey = startKey): string =>
-  `https://apidatos.ree.es/es/datos/mercados/precios-mercados-tiempo-real?start_date=${startKey}T00:00&end_date=${endKey}T23:59&time_trunc=hour`
+export const generateURLForRange = (startKey: string, endKey = startKey, timeZone = DEFAULT_TIME_ZONE): string => {
+  const endDate = timeZone === 'Atlantic/Canary' ? `${addDaysToDateKey(endKey, 1)}T01:59` : `${endKey}T23:59`
+
+  return `https://apidatos.ree.es/es/datos/mercados/precios-mercados-tiempo-real?start_date=${startKey}T00:00&end_date=${endDate}&time_trunc=hour`
+}
 
 /**
  * Generates the API URL for today and tomorrow
  */
-export const generateURL = (): string => {
-  const { startDate, endDate } = getDateRange()
+export const generateURL = (timeZone = DEFAULT_TIME_ZONE): string => {
+  const { startDate, endDate } = getDateRange(timeZone)
 
   return `https://apidatos.ree.es/es/datos/mercados/precios-mercados-tiempo-real?start_date=${startDate}&end_date=${endDate}&time_trunc=hour`
 }

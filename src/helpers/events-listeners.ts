@@ -1,14 +1,16 @@
-import type { ChartData, Colors, ThemeMode, WindowDuration } from '~/@types'
+import type { ChartData, Colors, GeoZone, ThemeMode, WindowDuration } from '~/@types'
 import {
   addDaysToDateKey,
   findBestWindow,
   findCurrentSlotIndex,
   formatHumanDate,
   formatPriceEurKwh,
+  getGeoZoneConfig,
   getTariffLabel,
   getTariffPeriod,
   getTimezoneLabel,
   isDarkModeActive,
+  isGeoZone,
   isThemeMode,
   isWindowDuration,
   MIN_DATE_KEY,
@@ -22,6 +24,8 @@ import { buildPriceTableFragment } from './table-generator'
 export interface AppElements {
   readonly table: HTMLTableSectionElement | null
   readonly statusLive: HTMLElement | null
+  readonly tzBadge: HTMLElement | null
+  readonly geoZoneSelect: HTMLSelectElement | null
   readonly dateNavigator: HTMLElement | null
   readonly datePrev: HTMLButtonElement | null
   readonly dateNext: HTMLButtonElement | null
@@ -48,6 +52,8 @@ export interface AppState {
   readonly todayKey: string
   readonly maxDateKey: string
   readonly hasTomorrowPrices: boolean
+  readonly geoZone: GeoZone
+  readonly timeZone: string
   windowDuration: WindowDuration
   showAllHours: boolean
 }
@@ -97,9 +103,10 @@ export const syncDateControls = (elements: AppElements, state: Readonly<AppState
     }
 
     if (isToday) {
+      const tomorrowTimeHint = state.timeZone === 'Atlantic/Canary' ? '19:30 h (hora canaria)' : '20:30 h'
       elements.dateHint.textContent = state.hasTomorrowPrices
         ? 'Precios de mañana ya disponibles.'
-        : 'Precios de mañana disponibles a partir de las 20:30 h.'
+        : `Precios de mañana disponibles a partir de las ${tomorrowTimeHint}.`
     } else if (isTomorrow) {
       elements.dateHint.textContent = `Consultando precios de mañana (${formatHumanDate(state.selectedDateKey)}).`
     } else {
@@ -116,11 +123,11 @@ export const updateSummaryAndWindow = (
   const slots = activeData.pricesByHour
   if (!slots.length) return []
 
-  const tz = getTimezoneLabel()
+  const tz = getTimezoneLabel(state.timeZone)
   const isToday = state.selectedDateKey === state.todayKey
   const isTomorrow = state.selectedDateKey > state.todayKey
   const targetDate = parseDateKey(state.selectedDateKey) ?? new Date()
-  const currentSlotIndex = findCurrentSlotIndex(slots)
+  const currentSlotIndex = findCurrentSlotIndex(slots, Date.now(), state.timeZone)
 
   const minSlot = slots.reduce((best, slot) => (slot.price < best.price ? slot : best), slots[0]!)
   const maxSlot = slots.reduce((best, slot) => (slot.price > best.price ? slot : best), slots[0]!)
@@ -222,17 +229,24 @@ const renderTableOnly = (
       showAllHours: isToday ? state.showAllHours : true,
       bestWindowIndices,
       targetDate: parseDateKey(state.selectedDateKey) ?? new Date(),
+      timeZone: state.timeZone,
     })
     elements.table.replaceChildren(fragment)
   }
 }
 
-const renderChartOnly = (chart: ApexCharts, activeData: ChartData, isToday: boolean, colors: Colors): void => {
+const renderChartOnly = (
+  chart: ApexCharts,
+  activeData: ChartData,
+  isToday: boolean,
+  colors: Colors,
+  timeZone: string,
+): void => {
   const config = generateChartConfig({ ...activeData, colors })
   chart.updateOptions(config)
   chart.clearAnnotations()
 
-  const currentSlot = activeData.pricesByHour[findCurrentSlotIndex(activeData.pricesByHour)]
+  const currentSlot = activeData.pricesByHour[findCurrentSlotIndex(activeData.pricesByHour, Date.now(), timeZone)]
   const { xAxis, yAxis } = generateAnnotations({
     avgPrice: activeData.avgPrice,
     colors,
@@ -252,6 +266,7 @@ export const bindAppEvents = (
   elements: AppElements,
   priceCache: Map<string, ChartData>,
   state: AppState,
+  onGeoZoneChange?: (zone: GeoZone) => void,
 ): AbortController => {
   const controller = new AbortController()
   const { signal } = controller
@@ -279,9 +294,9 @@ export const bindAppEvents = (
 
     const isToday = state.selectedDateKey === state.todayKey
     const colors = getColors({ darkMode: isDarkModeActive() })
-    const bestWindowHours = updateSummaryAndWindow(elements, activeData, state)
-    renderChartOnly(chart, activeData, isToday, colors)
-    renderTableOnly(elements, activeData, state, bestWindowHours)
+    const bestWindowIndices = updateSummaryAndWindow(elements, activeData, state)
+    renderChartOnly(chart, activeData, isToday, colors, state.timeZone)
+    renderTableOnly(elements, activeData, state, bestWindowIndices)
     syncDateControls(elements, state)
   }
 
@@ -305,7 +320,7 @@ export const bindAppEvents = (
     elements.dateNavigator?.setAttribute('aria-busy', 'true')
     syncDateControls(elements, state, `Cargando datos del ${formatHumanDate(targetKey)}…`)
 
-    const result = await fetchREEPricesForDate(targetKey, pendingDateFetch.signal)
+    const result = await fetchREEPricesForDate(targetKey, pendingDateFetch.signal, state.timeZone)
     elements.dateNavigator?.setAttribute('aria-busy', 'false')
 
     if (pendingDateFetch.signal.aborted) return
@@ -389,6 +404,29 @@ export const bindAppEvents = (
     { signal },
   )
 
+  // Geo zone selector change
+  elements.geoZoneSelect?.addEventListener(
+    'change',
+    () => {
+      const nextZone = elements.geoZoneSelect?.value
+      if (!isGeoZone(nextZone) || nextZone === state.geoZone) return
+
+      try {
+        localStorage.setItem('geo-zone', nextZone)
+      } catch {
+        // Ignore storage restrictions
+      }
+
+      const config = getGeoZoneConfig(nextZone)
+      if (elements.tzBadge) {
+        elements.tzBadge.textContent = getTimezoneLabel(config.timeZone)
+      }
+      announce(`Zona horaria cambiada a ${config.label} (${getTimezoneLabel(config.timeZone)}).`)
+      onGeoZoneChange?.(nextZone)
+    },
+    { signal },
+  )
+
   // OS color scheme listener (updates chart colors)
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener(
     'change',
@@ -400,6 +438,7 @@ export const bindAppEvents = (
         activeData,
         state.selectedDateKey === state.todayKey,
         getColors({ darkMode: isDarkModeActive() }),
+        state.timeZone,
       )
     },
     { signal },
@@ -416,6 +455,7 @@ export const bindAppEvents = (
         activeData,
         state.selectedDateKey === state.todayKey,
         getColors({ darkMode: isDarkModeActive() }),
+        state.timeZone,
       )
     },
     { signal },
