@@ -1,52 +1,113 @@
-import { generateHourlyPriceData, getCurrentHour } from '~/helpers'
+import {
+  formatHourRange,
+  formatPriceEurKwh,
+  generateHourlyPriceData,
+  getCurrentHour,
+  getTariffLabel,
+  getTariffPeriod,
+} from '~/helpers'
 
-export const generateTableConfig = (prices: number[], todayPrices = false) => {
+export interface TableOptions {
+  readonly todayPrices?: boolean
+  readonly showAllHours?: boolean
+  readonly bestWindowHours?: readonly number[]
+  readonly targetDate?: Date
+}
+
+const createBadge = (label: string): HTMLSpanElement => {
+  const badge = document.createElement('span')
+  badge.className = 'tariff-badge'
+  badge.textContent = label
+
+  return badge
+}
+
+/**
+ * Builds table row elements safely using DOM APIs (no innerHTML interpolation)
+ */
+export const buildPriceTableFragment = (prices: readonly number[], options: TableOptions = {}): DocumentFragment => {
+  const { todayPrices = false, showAllHours = false, bestWindowHours = [], targetDate = new Date() } = options
   const pricesByHour = generateHourlyPriceData(prices)
-  const tBody = document.createElement('tbody')
+  const fragment = document.createDocumentFragment()
 
-  tBody.setAttribute('id', 'table')
-  tBody.classList.add('font-sans', 'text-sm', 'antialiased', 'font-normal')
-
-  const minColors = ['text-light-min', 'dark:text-dark-min'].join(' ')
-  const maxColors = ['text-light-max', 'dark:text-dark-max'].join(' ')
-  const medColors = ['text-light-med', 'dark:text-dark-med'].join(' ')
+  const currentHour = getCurrentHour()
+  const bestSet = new Set(bestWindowHours)
 
   pricesByHour.forEach(({ price, hour, isMax, isMin }, index) => {
-    // if the hour is greater than the current hour, we don't show it
-    // adding 1 to the current hour to show the previous hour if enableHidePreviusHours is false
-    const currentHour = getCurrentHour()
-    if (hour + 1 < currentHour && todayPrices) return
+    if (!showAllHours && hour < currentHour && todayPrices) return
 
     const tr = document.createElement('tr')
-    const diffNextHour = index === pricesByHour.length - 1 ? 0 : pricesByHour[index + 1].price - price
-    const diffNextHourFixed = (diffNextHour / 1000).toFixed(3)
-    const diffNextHourFixedWithSign = diffNextHour / 1000 > 0 ? `+${diffNextHourFixed}` : diffNextHourFixed
-    const color = isMax ? maxColors : isMin ? minColors : medColors
+    const nextEntry = pricesByHour[index + 1]
+    const diffNextHour = nextEntry ? nextEntry.price - price : 0
+    const diffValue = diffNextHour / 1000
+    const diffFixed = diffValue.toFixed(3)
+    const diffWithSign = diffValue > 0 ? `+${diffFixed}` : diffFixed
 
-    if (hour === currentHour && todayPrices) {
-      tr.classList.add('bg-light-current-hour', 'dark:bg-dark-current-hour')
+    const period = getTariffPeriod(hour, targetDate)
+    const periodLabel = getTariffLabel(period)
+
+    const priceInkClass = isMax ? 'text-tariff-punta-ink' : isMin ? 'text-tariff-valle-ink' : 'text-tariff-llano-ink'
+
+    const isCurrent = hour === currentHour && todayPrices
+    const isInBestWindow = bestSet.has(hour)
+
+    if (isCurrent) {
+      tr.setAttribute('aria-current', 'time')
+    }
+    if (isInBestWindow) {
+      tr.dataset.bestWindow = 'true'
     }
 
-    tr.innerHTML = `
-      <td class="p-2">
-        <p class="block font-bold auto-color">
-          ${hour}h - ${hour + 1}h
-        </p>
-      </td>
-      <td class="p-2">
-        <p class="block font-bold ${color}">
-          ${(price / 1000).toFixed(3)} €/kWh
-        </p>
-      </td>
-      <td class="p-2 text-right">
-        <p class="block">
-          ${diffNextHourFixedWithSign}
-        </p>
-      </td>
-    `
+    // Hour cell
+    const hourTd = document.createElement('td')
+    hourTd.className = 'measure text-ink'
+    const hourWrap = document.createElement('span')
+    hourWrap.className = 'inline-flex items-center gap-2'
+    const hourText = document.createElement('span')
+    hourText.textContent = formatHourRange(hour, hour + 1)
+    hourWrap.append(hourText)
+    if (isCurrent) {
+      hourWrap.append(createBadge('Ahora'))
+    } else if (isInBestWindow) {
+      hourWrap.append(createBadge('Mejor tramo'))
+    }
+    hourTd.append(hourWrap)
 
-    tBody.appendChild(tr)
+    // Period cell
+    const periodTd = document.createElement('td')
+    const periodWrap = document.createElement('span')
+    periodWrap.className = 'inline-flex items-center gap-2 text-ink-2'
+    const swatch = document.createElement('span')
+    swatch.className = `tariff-swatch tariff-swatch--${period}`
+    swatch.setAttribute('aria-hidden', 'true')
+    const periodText = document.createElement('span')
+    periodText.textContent = periodLabel
+    periodWrap.append(swatch, periodText)
+    periodTd.append(periodWrap)
+
+    // Price cell
+    const priceTd = document.createElement('td')
+    priceTd.className = `measure font-medium ${priceInkClass}`
+    const priceText = document.createElement('span')
+    priceText.textContent = formatPriceEurKwh(price)
+    priceTd.append(priceText)
+
+    const levelTag = isMin ? 'Mínima' : isMax ? 'Máxima' : ''
+    if (levelTag) {
+      const sr = document.createElement('span')
+      sr.className = 'sr-only'
+      sr.textContent = ` (${levelTag})`
+      priceTd.append(sr)
+    }
+
+    // Diff cell
+    const diffTd = document.createElement('td')
+    diffTd.className = 'measure text-right text-muted'
+    diffTd.textContent = diffWithSign
+
+    tr.append(hourTd, periodTd, priceTd, diffTd)
+    fragment.append(tr)
   })
 
-  return tBody
+  return fragment
 }

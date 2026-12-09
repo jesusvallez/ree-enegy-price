@@ -1,61 +1,78 @@
+export type TariffPeriod = 'valle' | 'llano' | 'punta'
+
+export type ThemeMode = 'auto' | 'light' | 'dark'
+
+export type WindowDuration = 1 | 2 | 3
+
 export interface REE {
-  included: Included[]
+  readonly included: readonly Included[]
 }
 
 export interface Included {
-  type: string
-  id: string
-  groupId: unknown
-  attributes: Attributes
+  readonly type: string
+  readonly id: string
+  readonly groupId: unknown
+  readonly attributes: Attributes
 }
 
 export interface Attributes {
-  title: string
-  description: unknown
-  color: string
-  icon: unknown
-  type: unknown
-  magnitude: string
-  composite: boolean
-  'last-update': string
-  values: Value[]
+  readonly title: string
+  readonly description: unknown
+  readonly color: string
+  readonly icon: unknown
+  readonly type: unknown
+  readonly magnitude: string
+  readonly composite: boolean
+  readonly 'last-update': string
+  readonly values: readonly Value[]
 }
 
 export interface Value {
-  value: number
-  percentage: number
-  datetime: string
+  readonly value: number
+  readonly percentage: number
+  readonly datetime: string
 }
 
 export interface PriceByHour {
-  price: number
-  hour: number
-  isMax: boolean
-  isMin: boolean
+  readonly price: number
+  readonly hour: number
+  readonly isMax: boolean
+  readonly isMin: boolean
+}
+
+export interface BestWindow {
+  readonly startHour: number
+  readonly endHour: number
+  readonly avgPrice: number
+  readonly hours: readonly number[]
 }
 
 export interface SocialMedia {
-  github: string
-  linkedin: string
-  cv: string
+  readonly github: string
+  readonly linkedin: string
+  readonly cv: string
 }
 
 export interface ChartData {
-  pricesByHour: PriceByHour[]
-  series: number[]
-  categories: string[]
-  min: number
-  max: number
-  avgPrice: number
-  tick: number
+  readonly pricesByHour: readonly PriceByHour[]
+  readonly series: readonly number[]
+  readonly categories: readonly string[]
+  readonly min: number
+  readonly max: number
+  readonly avgPrice: number
+  readonly tick: number
 }
 
 export interface Colors {
-  maxColor: string
-  medColor: string
-  minColor: string
-  textColor: string
-  gridColor: string
-  annotationsColor: string
-  currentHourBgColor: string
+  readonly maxColor: string
+  readonly medColor: string
+  readonly minColor: string
+  readonly textColor: string
+  readonly mutedColor: string
+  readonly gridColor: string
+  readonly annotationsColor: string
+  readonly currentHourBgColor: string
+  readonly darkMode: boolean
 }
+
+export type FetchResult<T> = { readonly ok: true; readonly data: T } | { readonly ok: false; readonly error: Error }

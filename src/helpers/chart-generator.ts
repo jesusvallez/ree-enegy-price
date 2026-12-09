@@ -1,12 +1,24 @@
 import type { ApexOptions } from 'apexcharts'
 
 import type { ChartData, Colors } from '~/@types'
-import { getTickAmount, generateHourlyPriceData, adjustMinMax, getCurrentHour } from '~/helpers'
+import { adjustMinMax, generateHourlyPriceData, getCurrentHour, getTickAmount } from '~/helpers'
 
-export const generateChartData = (prices: number[]): ChartData => {
+export const generateChartData = (prices: readonly number[]): ChartData => {
+  if (!prices.length) {
+    return {
+      pricesByHour: [],
+      series: [],
+      categories: [],
+      min: 0,
+      max: 100,
+      avgPrice: 0,
+      tick: 5,
+    }
+  }
+
   const pricesByHour = generateHourlyPriceData(prices)
   const series = pricesByHour.map(({ price }) => price)
-  const categories = pricesByHour.map(({ hour }) => `${hour}h`)
+  const categories = pricesByHour.map(({ hour }) => `${String(hour).padStart(2, '0')}h`)
 
   const maxPrice = Math.max(...prices)
   const minPrice = Math.min(...prices)
@@ -26,27 +38,17 @@ export const generateChartData = (prices: number[]): ChartData => {
   }
 }
 
-export const getColors = ({ darkMode }: { darkMode: boolean }): Colors => {
-  const maxColor = darkMode ? 'var(--color-dark-max)' : 'var(--color-light-max)'
-  const medColor = darkMode ? 'var(--color-dark-med)' : 'var(--color-light-med)'
-  const minColor = darkMode ? 'var(--color-dark-min)' : 'var(--color-light-min)'
-  const textColor = darkMode ? 'var(--color-dark-text)' : 'var(--color-light-text)'
-  const gridColor = darkMode ? 'var(--color-dark-grid)' : 'var(--color-light-grid)'
-  const annotationsColor = darkMode ? 'var(--color-dark-annotations)' : 'var(--color-light-annotations)'
-  const currentHourBgColor = darkMode ? 'var(--color-dark-current-hour)' : 'var(--color-light-current-hour)'
-
-  const colors = {
-    maxColor,
-    medColor,
-    minColor,
-    textColor,
-    gridColor,
-    annotationsColor,
-    currentHourBgColor,
-  }
-
-  return colors
-}
+export const getColors = ({ darkMode }: { readonly darkMode: boolean }): Colors => ({
+  maxColor: 'var(--color-tariff-punta)',
+  medColor: 'var(--color-tariff-llano)',
+  minColor: 'var(--color-tariff-valle)',
+  textColor: 'var(--color-ink)',
+  mutedColor: 'var(--color-muted)',
+  gridColor: 'var(--color-chart-grid)',
+  annotationsColor: 'var(--color-chart-annotation)',
+  currentHourBgColor: 'var(--color-chart-current-bg)',
+  darkMode,
+})
 
 export const generateChartConfig = ({
   pricesByHour,
@@ -56,93 +58,97 @@ export const generateChartConfig = ({
   series,
   tick,
   colors,
-}: ReturnType<typeof generateChartData> & { colors: ReturnType<typeof getColors> }) => {
-  const { gridColor, maxColor, medColor, minColor, textColor } = colors
+}: ChartData & { readonly colors: Colors }): ApexOptions => {
+  const { gridColor, maxColor, medColor, minColor, mutedColor, darkMode } = colors
+  const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-  const chartConfig: ApexOptions = {
+  return {
     series: [
       {
         name: 'PVPC',
         type: 'column',
-        data: series,
+        data: [...series],
       },
     ],
     chart: {
       type: 'bar',
       height: 340,
+      background: 'transparent',
       toolbar: {
         show: false,
       },
       animations: {
-        enabled: true,
-        speed: 400,
+        enabled: !prefersReducedMotion,
+        speed: 260,
       },
     },
-    title: {
-      text: 'Evolución del precio de la electricidad en KWh',
-      align: 'center',
-      style: {
-        color: textColor,
-        fontFamily: 'inherit',
-        fontWeight: 400,
+    plotOptions: {
+      bar: {
+        borderRadius: 0,
+        columnWidth: '72%',
       },
     },
     dataLabels: {
       enabled: false,
     },
     colors: [
-      ({ dataPointIndex }: { dataPointIndex: number }) => {
-        if (pricesByHour[dataPointIndex].isMax) return maxColor
-        if (pricesByHour[dataPointIndex].isMin) return minColor
+      ({ dataPointIndex }: { dataPointIndex: number }): string => {
+        const point = pricesByHour[dataPointIndex]
+        if (!point) return medColor
+        if (point.isMax) return maxColor
+        if (point.isMin) return minColor
 
         return medColor
       },
     ],
     stroke: {
-      lineCap: 'round',
-      curve: 'smooth',
-    },
-    markers: {
-      size: 0,
+      width: 0,
     },
     xaxis: {
       axisTicks: {
         show: true,
+        color: gridColor,
       },
       axisBorder: {
-        show: false,
+        show: true,
+        color: gridColor,
       },
       labels: {
         style: {
-          colors: textColor,
-          fontSize: '14px',
-          fontFamily: 'inherit',
+          colors: mutedColor,
+          fontSize: '12px',
+          fontFamily: 'var(--font-outlier)',
           fontWeight: 400,
         },
       },
-      categories: categories,
+      categories: [...categories],
     },
     yaxis: {
       max,
       min,
-      tickAmount: tick,
+      tickAmount: Math.min(tick, 6),
       labels: {
         style: {
-          colors: textColor,
-          fontSize: '14px',
-          fontFamily: 'inherit',
+          colors: mutedColor,
+          fontSize: '12px',
+          fontFamily: 'var(--font-outlier)',
           fontWeight: 400,
         },
-        formatter: (val: number) => `${(val / 1000).toFixed(3)} €/kWh`,
+        formatter: (val: number): string => `${(val / 1000).toFixed(3)} €`,
       },
     },
     grid: {
       show: true,
       borderColor: gridColor,
-      strokeDashArray: 3,
+      strokeDashArray: 0,
       xaxis: {
         lines: {
           show: false,
+        },
+      },
+      yaxis: {
+        lines: {
+          show: true,
         },
       },
     },
@@ -150,7 +156,10 @@ export const generateChartConfig = ({
       opacity: 1,
     },
     tooltip: {
-      theme: 'dark',
+      theme: darkMode ? 'dark' : 'light',
+      y: {
+        formatter: (val: number): string => `${(val / 1000).toFixed(3)} €/kWh`,
+      },
     },
     responsive: [
       {
@@ -160,30 +169,25 @@ export const generateChartConfig = ({
             show: true,
             max,
             min,
-            tickAmount: tick,
+            tickAmount: Math.min(tick, 5),
             labels: {
               style: {
-                colors: textColor,
-                fontSize: '10px',
-                fontFamily: 'inherit',
+                colors: mutedColor,
+                fontSize: '11px',
+                fontFamily: 'var(--font-outlier)',
                 fontWeight: 400,
               },
-              formatter: (val: number) => `${(val / 1000).toFixed(3)}`,
+              formatter: (val: number): string => `${(val / 1000).toFixed(3)}`,
             },
           },
-        },
-      },
-      {
-        breakpoint: 1024,
-        options: {
           xaxis: {
             labels: {
               rotateAlways: true,
               style: {
-                colors: textColor,
-                fontSize: '10px',
-                fontFamily: 'inherit',
-                fontWeight: 300,
+                colors: mutedColor,
+                fontSize: '11px',
+                fontFamily: 'var(--font-outlier)',
+                fontWeight: 400,
               },
             },
           },
@@ -191,39 +195,60 @@ export const generateChartConfig = ({
       },
     ],
   }
+}
 
-  return chartConfig
+type ChartXAxisAnnotation = NonNullable<NonNullable<ApexOptions['annotations']>['xaxis']>[number]
+type ChartYAxisAnnotation = NonNullable<NonNullable<ApexOptions['annotations']>['yaxis']>[number]
+
+export interface ChartAnnotations {
+  readonly xAxis: ChartXAxisAnnotation
+  readonly yAxis: ChartYAxisAnnotation
 }
 
 export const generateAnnotations = ({
   colors,
   avgPrice,
 }: {
-  colors: ReturnType<typeof getColors>
-  avgPrice: ReturnType<typeof generateChartData>['avgPrice']
-}) => {
+  readonly colors: Colors
+  readonly avgPrice: ChartData['avgPrice']
+}): ChartAnnotations => {
   const { annotationsColor, currentHourBgColor, textColor } = colors
 
-  const xAxis = {
+  const xAxis: ChartXAxisAnnotation = {
     id: 'current-hour',
-    x: `${getCurrentHour()}h`,
+    x: `${String(getCurrentHour()).padStart(2, '0')}h`,
     borderColor: annotationsColor,
+    strokeDashArray: 0,
     label: {
       text: 'Ahora',
-      borderColor: currentHourBgColor,
+      borderColor: annotationsColor,
       style: {
         color: textColor,
         background: currentHourBgColor,
+        fontFamily: 'var(--font-body)',
+        fontSize: '12px',
+        fontWeight: 500,
       },
     },
   }
 
-  const yAxis = {
+  const yAxis: ChartYAxisAnnotation = {
     id: 'avg-price',
-    y: avgPrice - 1,
-    y2: avgPrice + 1,
-    borderColor: textColor,
-    fillColor: annotationsColor,
+    y: avgPrice,
+    borderColor: annotationsColor,
+    strokeDashArray: 4,
+    label: {
+      text: `Media ${(avgPrice / 1000).toFixed(3)} €/kWh`,
+      position: 'left',
+      borderColor: annotationsColor,
+      style: {
+        color: textColor,
+        background: currentHourBgColor,
+        fontFamily: 'var(--font-outlier)',
+        fontSize: '11px',
+        fontWeight: 400,
+      },
+    },
   }
 
   return { xAxis, yAxis }
