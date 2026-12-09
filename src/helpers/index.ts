@@ -230,6 +230,33 @@ export const getTariffPeriod = (hour: number, date = new Date()): TariffPeriod =
 export const getTariffLabel = (period: TariffPeriod): string => TARIFF_LABELS[period]
 
 const ONE_HOUR_MS = 3_600_000
+const HOUR_TICK_BUFFER_MS = 1_000
+
+/**
+ * Returns milliseconds until the next top-of-the-hour boundary (+1s safety buffer)
+ */
+export const getMsUntilNextHour = (nowMs = Date.now()): number =>
+  ONE_HOUR_MS - (nowMs % ONE_HOUR_MS) + HOUR_TICK_BUFFER_MS
+
+/**
+ * Returns whether tomorrow's PVPC prices should already be published (after 20:30 Europe/Madrid)
+ */
+export const isAfterTomorrowPublishWindow = (now = new Date()): boolean => {
+  const madridHour = getHourInTimeZone(now, DEFAULT_TIME_ZONE)
+  if (madridHour > 20) return true
+  if (madridHour < 20) return false
+
+  try {
+    const minutePart = new Intl.DateTimeFormat('en-GB', {
+      timeZone: DEFAULT_TIME_ZONE,
+      minute: '2-digit',
+    }).format(now)
+    const minute = Number.parseInt(minutePart, 10)
+    return !Number.isNaN(minute) && minute >= 30
+  } catch {
+    return now.getMinutes() >= 30
+  }
+}
 
 /**
  * Formats a consecutive slot range like "14:00 - 16:00" or "02:00 (2.ª) - 03:00"

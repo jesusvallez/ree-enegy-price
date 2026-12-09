@@ -6,9 +6,12 @@ import {
   formatHumanDate,
   formatPriceEurKwh,
   getGeoZoneConfig,
+  getMsUntilNextHour,
   getTariffLabel,
   getTariffPeriod,
   getTimezoneLabel,
+  getTodayKey,
+  isAfterTomorrowPublishWindow,
   isDarkModeActive,
   isGeoZone,
   isThemeMode,
@@ -258,6 +261,13 @@ const renderChartOnly = (
   chart.addYaxisAnnotation(yAxis)
 }
 
+export interface AppCallbacks {
+  readonly onGeoZoneChange?: (zone: GeoZone) => void
+  readonly onReloadRequired?: () => void
+}
+
+const TOMORROW_RETRY_THROTTLE_MS = 10 * 60 * 1000
+
 /**
  * Binds all interactive UI events with an AbortController to prevent duplicate listeners on retry
  */
@@ -266,13 +276,24 @@ export const bindAppEvents = (
   elements: AppElements,
   priceCache: Map<string, ChartData>,
   state: AppState,
-  onGeoZoneChange?: (zone: GeoZone) => void,
+  callbacks: AppCallbacks = {},
 ): AbortController => {
   const controller = new AbortController()
   const { signal } = controller
   let pendingDateFetch: AbortController | null = null
+  let hourTimerId: number | null = null
+  let lastTomorrowRetryMs = 0
 
   const getActiveData = (): ChartData | undefined => priceCache.get(state.selectedDateKey)
+
+  const getCurrentTodaySlotIndex = (): number => {
+    const todayData = priceCache.get(state.todayKey)
+    if (!todayData) return -1
+
+    return findCurrentSlotIndex(todayData.pricesByHour, Date.now(), state.timeZone)
+  }
+
+  let lastKnownSlotIndex = getCurrentTodaySlotIndex()
 
   const announce = (message: string): void => {
     if (elements.statusLive) {
@@ -422,9 +443,81 @@ export const bindAppEvents = (
         elements.tzBadge.textContent = getTimezoneLabel(config.timeZone)
       }
       announce(`Zona horaria cambiada a ${config.label} (${getTimezoneLabel(config.timeZone)}).`)
-      onGeoZoneChange?.(nextZone)
+      callbacks.onGeoZoneChange?.(nextZone)
     },
     { signal },
+  )
+
+  // Automatic hourly & daily refresh (plus catch-up when returning to a backgrounded tab)
+  const checkClockRollover = (): void => {
+    const nowMs = Date.now()
+    const currentTodayKey = getTodayKey(state.timeZone)
+
+    // Midnight rollover: reload full dataset for the new day
+    if (currentTodayKey !== state.todayKey) {
+      callbacks.onReloadRequired?.()
+      return
+    }
+
+    // After 20:30 CET, check once every 10 min if tomorrow's prices have been published
+    if (
+      !state.hasTomorrowPrices &&
+      isAfterTomorrowPublishWindow(new Date(nowMs)) &&
+      nowMs - lastTomorrowRetryMs >= TOMORROW_RETRY_THROTTLE_MS
+    ) {
+      lastTomorrowRetryMs = nowMs
+      callbacks.onReloadRequired?.()
+      return
+    }
+
+    const currentSlotIndex = getCurrentTodaySlotIndex()
+    if (currentSlotIndex !== -1 && currentSlotIndex !== lastKnownSlotIndex) {
+      lastKnownSlotIndex = currentSlotIndex
+      if (state.selectedDateKey === state.todayKey) {
+        refreshAll()
+        const slot = priceCache.get(state.todayKey)?.pricesByHour[currentSlotIndex]
+        if (slot) {
+          announce(`Hora actualizada: ${slot.rangeLabel}.`)
+        }
+      }
+    }
+  }
+
+  const scheduleNextHourTick = (): void => {
+    if (signal.aborted) return
+    if (hourTimerId !== null) {
+      window.clearTimeout(hourTimerId)
+    }
+
+    hourTimerId = window.setTimeout(() => {
+      hourTimerId = null
+      checkClockRollover()
+      scheduleNextHourTick()
+    }, getMsUntilNextHour())
+  }
+
+  scheduleNextHourTick()
+
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.visibilityState === 'visible') {
+        checkClockRollover()
+        scheduleNextHourTick()
+      }
+    },
+    { signal },
+  )
+
+  signal.addEventListener(
+    'abort',
+    () => {
+      if (hourTimerId !== null) {
+        window.clearTimeout(hourTimerId)
+        hourTimerId = null
+      }
+    },
+    { once: true },
   )
 
   // OS color scheme listener (updates chart colors)

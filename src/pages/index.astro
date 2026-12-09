@@ -268,9 +268,14 @@ import Layout from '~/layouts/Layout.astro'
       elements.table.replaceChildren(fragment)
     }
 
-    eventsController = bindAppEvents(activeChart, elements, priceCache, state, (nextZone) => {
-      activeGeoZone = nextZone
-      void loadData()
+    eventsController = bindAppEvents(activeChart, elements, priceCache, state, {
+      onGeoZoneChange: (nextZone) => {
+        activeGeoZone = nextZone
+        void loadData()
+      },
+      onReloadRequired: () => {
+        void loadData()
+      },
     })
   }
 
