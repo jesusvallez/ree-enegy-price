@@ -259,7 +259,8 @@ const syncBestWindowChartAnnotation = (
     gridWidth: getChartGridWidth(chart),
   })
   if (bestWindowAnnotation) {
-    chart.addXaxisAnnotation(bestWindowAnnotation)
+    // pushToMemory = false prevents ApexCharts from replaying stale px coordinates on resize
+    chart.addXaxisAnnotation(bestWindowAnnotation, false)
   }
 }
 
@@ -272,29 +273,22 @@ const renderChartOnly = (
   bestWindowIndices: readonly number[],
 ): void => {
   const config = generateChartConfig({ ...activeData, colors })
-  chart.updateOptions(config)
-  chart.clearAnnotations()
+  void chart.updateOptions(config).then(() => {
+    chart.clearAnnotations()
 
-  const bestWindowAnnotation = generateBestWindowAnnotation({
-    slots: activeData.pricesByHour,
-    bestWindowIndices,
-    colors,
-    gridWidth: getChartGridWidth(chart),
-  })
-  if (bestWindowAnnotation) {
-    chart.addXaxisAnnotation(bestWindowAnnotation)
-  }
+    syncBestWindowChartAnnotation(chart, activeData, bestWindowIndices, colors)
 
-  const currentSlot = activeData.pricesByHour[findCurrentSlotIndex(activeData.pricesByHour, Date.now(), timeZone)]
-  const { xAxis, yAxis } = generateAnnotations({
-    avgPrice: activeData.avgPrice,
-    colors,
-    currentSlotLabel: currentSlot?.label,
+    const currentSlot = activeData.pricesByHour[findCurrentSlotIndex(activeData.pricesByHour, Date.now(), timeZone)]
+    const { xAxis, yAxis } = generateAnnotations({
+      avgPrice: activeData.avgPrice,
+      colors,
+      currentSlotLabel: currentSlot?.label,
+    })
+    if (isToday) {
+      chart.addXaxisAnnotation(xAxis)
+    }
+    chart.addYaxisAnnotation(yAxis)
   })
-  if (isToday) {
-    chart.addXaxisAnnotation(xAxis)
-  }
-  chart.addYaxisAnnotation(yAxis)
 }
 
 export interface AppCallbacks {
@@ -559,26 +553,43 @@ export const bindAppEvents = (
     { signal },
   )
 
-  // Keep pixel-aligned best-window shading synced on viewport resize
+  // Keep pixel-aligned best-window shading synced after ApexCharts finishes resizing
   let resizeTimerId: number | null = null
-  window.addEventListener(
-    'resize',
-    () => {
-      if (resizeTimerId !== null) {
-        window.clearTimeout(resizeTimerId)
-      }
-      resizeTimerId = window.setTimeout(() => {
-        resizeTimerId = null
+  const scheduleBestWindowResync = (): void => {
+    chart.removeAnnotation('best-window')
+    if (resizeTimerId !== null) {
+      window.clearTimeout(resizeTimerId)
+    }
+    resizeTimerId = window.setTimeout(() => {
+      resizeTimerId = null
+      if (signal.aborted) return
+      window.requestAnimationFrame(() => {
+        if (signal.aborted) return
         const activeData = getActiveData()
         if (!activeData) return
         const bestIndices = lastBestWindowIndices.length
           ? lastBestWindowIndices
           : getCurrentBestWindowIndices(activeData)
         syncBestWindowChartAnnotation(chart, activeData, bestIndices, getColors({ darkMode: isDarkModeActive() }))
-      }, 120)
-    },
-    { signal },
-  )
+      })
+    }, 260)
+  }
+
+  window.addEventListener('resize', scheduleBestWindowResync, { signal })
+
+  let chartResizeObserver: ResizeObserver | null = null
+  const chartEl = document.querySelector('#chart')
+  if (chartEl && typeof ResizeObserver !== 'undefined') {
+    let lastObservedWidth = chartEl.clientWidth
+    chartResizeObserver = new ResizeObserver((entries) => {
+      const nextWidth = Math.round(entries[0]?.contentRect.width ?? 0)
+      if (nextWidth > 0 && nextWidth !== lastObservedWidth) {
+        lastObservedWidth = nextWidth
+        scheduleBestWindowResync()
+      }
+    })
+    chartResizeObserver.observe(chartEl)
+  }
 
   signal.addEventListener(
     'abort',
@@ -591,6 +602,8 @@ export const bindAppEvents = (
         window.clearTimeout(resizeTimerId)
         resizeTimerId = null
       }
+      chartResizeObserver?.disconnect()
+      chartResizeObserver = null
     },
     { once: true },
   )

@@ -258,7 +258,7 @@ import Layout from '~/layouts/Layout.astro'
       gridWidth: getChartGridWidth(activeChart),
     })
     if (bestWindowAnnotation) {
-      activeChart.addXaxisAnnotation(bestWindowAnnotation)
+      activeChart.addXaxisAnnotation(bestWindowAnnotation, false)
     }
     if (isToday) {
       activeChart.addXaxisAnnotation(xAxis)
