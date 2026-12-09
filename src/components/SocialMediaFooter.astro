@@ -18,36 +18,34 @@ const classList = [
 ---
 
 <div class="flex flex-row items-center-safe gap-4">
-  {
-    Object.entries(items).map(([key, value]) => {
-      switch (key) {
-        case 'github':
-          return (
-            <a href={value} rel="noreferrer noopener" target="_blank" title="GitHub">
-              <span class="sr-only">GitHub</span>
-              <Github class:list={classList} />
-            </a>
-          )
+  {Object.entries(items).map(([key, value]) => {
+    switch (key) {
+      case 'github':
+        return (
+          <a href={value} rel="noreferrer noopener" target="_blank" title="GitHub">
+            <span class="sr-only">GitHub</span>
+            <Github class:list={classList} />
+          </a>
+        )
 
-        case 'linkedin':
-          return (
-            <a href={value} rel="noreferrer noopener" target="_blank" title="LinkedIn">
-              <span class="sr-only">LinkedIn</span>
-              <Linkedin class:list={classList} />
-            </a>
-          )
+      case 'linkedin':
+        return (
+          <a href={value} rel="noreferrer noopener" target="_blank" title="LinkedIn">
+            <span class="sr-only">LinkedIn</span>
+            <Linkedin class:list={classList} />
+          </a>
+        )
 
-        case 'cv':
-          return (
-            <a href={value} rel="noreferrer noopener" target="_blank" title="LinkedIn">
-              <span class="sr-only">LinkedIn</span>
-              <CV class:list={classList} />
-            </a>
-          )
+      case 'cv':
+        return (
+          <a href={value} rel="noreferrer noopener" target="_blank" title="LinkedIn">
+            <span class="sr-only">LinkedIn</span>
+            <CV class:list={classList} />
+          </a>
+        )
 
-        default:
-          return ''
-      }
-    })
-  }
+      default:
+        return ''
+    }
+  })}
 </div>

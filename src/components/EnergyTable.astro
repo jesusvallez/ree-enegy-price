@@ -13,13 +13,11 @@ const { tableId = 'table', headers = ['Hora', 'Precio', 'Diferencia'] } = Astro.
       <!-- last header cell use text-align: right; -->
       <thead class="font-sans text-sm font-normal antialiased">
         <tr>
-          {
-            headers.map((header, index) => (
-              <th class:list={['p-2', index === headers.length - 1 ? 'text-right' : '']}>
-                <p class="block">{header}</p>
-              </th>
-            ))
-          }
+          {headers.map((header, index) => (
+            <th class:list={['p-2', index === headers.length - 1 ? 'text-right' : '']}>
+              <p class="block">{header}</p>
+            </th>
+          ))}
         </tr>
       </thead>
       <tbody class="font-sans text-sm font-normal antialiased" id={tableId}></tbody>
