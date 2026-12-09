@@ -11,7 +11,7 @@
 
 Real-time Spanish electricity price (**PVPC 2.0TD**) web app powered by official [Red Eléctrica de España (REE)](https://www.esios.ree.es/es) public data. Live at **[energia.jesusvallez.com](https://energia.jesusvallez.com)**.
 
-![ree-astro-screenshot](https://raw.githubusercontent.com/jesusvallez/ree-enegy-price/refs/heads/master/assets/screenshot.jpg)
+![ree-astro-screenshot](./assets/screenshot.jpg)
 
 ## ✨ Features
 
