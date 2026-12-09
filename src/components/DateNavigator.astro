@@ -4,7 +4,7 @@ import { MIN_DATE_KEY } from '~/helpers'
 
 <div id="date-navigator" class="well p-4" aria-busy="false">
   <div class="flex flex-wrap items-center gap-2">
-    <button type="button" id="date-prev" class="btn px-3" aria-label="Día anterior" title="Día anterior">
+    <button type="button" id="date-prev" class="btn px-3" aria-label="Día anterior" title="Día anterior (←)">
       <svg
         aria-hidden="true"
         focusable="false"
@@ -25,7 +25,7 @@ import { MIN_DATE_KEY } from '~/helpers'
     </label>
     <input type="date" id="date-picker" min={MIN_DATE_KEY} class="date-input measure" />
 
-    <button type="button" id="date-next" class="btn px-3" aria-label="Día siguiente" title="Día siguiente" disabled>
+    <button type="button" id="date-next" class="btn px-3" aria-label="Día siguiente" title="Día siguiente (→)" disabled>
       <svg
         aria-hidden="true"
         focusable="false"
@@ -41,7 +41,7 @@ import { MIN_DATE_KEY } from '~/helpers'
       </svg>
     </button>
 
-    <button type="button" id="date-today" class="btn" disabled>
+    <button type="button" id="date-today" class="btn" title="Volver a hoy (H)" disabled>
       Hoy
     </button>
   </div>

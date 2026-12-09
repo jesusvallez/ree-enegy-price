@@ -29,6 +29,7 @@ const { defaultDuration = 2 } = Astro.props
           class="seg__btn"
           data-window-hours={String(hours)}
           aria-pressed={hours === defaultDuration ? 'true' : 'false'}
+          title={`Mejor tramo de ${hours} h (tecla ${hours})`}
         >
           {hours} h
         </button>

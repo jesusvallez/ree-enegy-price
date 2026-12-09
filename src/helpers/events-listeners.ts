@@ -890,6 +890,60 @@ export const bindAppEvents = (
     { once: true },
   )
 
+  // Keyboard shortcuts: ← / → for prev/next day, H / T for today, 1 / 2 / 3 for best-window duration
+  const isEditableTarget = (target: EventTarget | null): boolean => {
+    if (!(target instanceof HTMLElement)) return false
+    const tag = target.tagName
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
+  }
+
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
+      if (isEditableTarget(event.target)) return
+
+      if (event.key === 'ArrowLeft') {
+        if (state.selectedDateKey > MIN_DATE_KEY) {
+          event.preventDefault()
+          void selectDate(addDaysToDateKey(state.selectedDateKey, -1))
+        }
+        return
+      }
+
+      if (event.key === 'ArrowRight') {
+        if (state.selectedDateKey < state.maxDateKey) {
+          event.preventDefault()
+          void selectDate(addDaysToDateKey(state.selectedDateKey, 1))
+        }
+        return
+      }
+
+      const lowerKey = event.key.toLowerCase()
+      if (lowerKey === 'h' || lowerKey === 't') {
+        if (state.selectedDateKey !== state.todayKey) {
+          event.preventDefault()
+          void selectDate(state.todayKey)
+        }
+        return
+      }
+
+      if (event.key === '1' || event.key === '2' || event.key === '3') {
+        const hours = Number(event.key)
+        if (!isWindowDuration(hours) || state.windowDuration === hours) return
+
+        event.preventDefault()
+        state.windowDuration = hours
+        elements.bestWindowButtons.forEach((item) => {
+          item.setAttribute('aria-pressed', String(Number(item.dataset.windowHours) === hours))
+        })
+        refreshTableAndSummary(true)
+        announce(`Mejor tramo consecutivo de ${hours} h actualizado.`)
+      }
+    },
+    { signal },
+  )
+
   // OS color scheme listener (updates chart colors)
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener(
     'change',
