@@ -58,6 +58,7 @@ import Layout from '~/layouts/Layout.astro'
   import type { ChartData } from '~/@types'
   import {
     addDaysToDateKey,
+    findCurrentSlotIndex,
     getPrices,
     getTimezoneLabel,
     getTodayKey,
@@ -205,8 +206,13 @@ import Layout from '~/layouts/Layout.astro'
 
     const isToday = selectedDateKey === todayKey
     const colors = getColors({ darkMode: isDarkModeActive() })
-    const bestWindowHours = updateSummaryAndWindow(elements, initialData, state)
-    const { xAxis, yAxis } = generateAnnotations({ avgPrice: initialData.avgPrice, colors })
+    const bestWindowIndices = updateSummaryAndWindow(elements, initialData, state)
+    const currentSlot = initialData.pricesByHour[findCurrentSlotIndex(initialData.pricesByHour)]
+    const { xAxis, yAxis } = generateAnnotations({
+      avgPrice: initialData.avgPrice,
+      colors,
+      currentSlotLabel: currentSlot?.label,
+    })
     const chartConfig = generateChartConfig({ ...initialData, colors })
 
     syncDateControls(elements, state)
@@ -228,13 +234,16 @@ import Layout from '~/layouts/Layout.astro'
 
     if (elements.allHoursToggle) {
       elements.allHoursToggle.disabled = !isToday
+      elements.allHoursToggle.textContent = state.showAllHours
+        ? 'Ver desde hora actual'
+        : `Ver las ${initialData.pricesByHour.length} horas`
     }
 
     if (elements.table) {
-      const fragment = buildPriceTableFragment(initialData.series, {
+      const fragment = buildPriceTableFragment(initialData.pricesByHour, {
         todayPrices: isToday,
         showAllHours: isToday ? state.showAllHours : true,
-        bestWindowHours,
+        bestWindowIndices,
         targetDate: parseDateKey(selectedDateKey) ?? new Date(),
       })
       elements.table.replaceChildren(fragment)

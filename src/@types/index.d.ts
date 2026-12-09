@@ -33,18 +33,29 @@ export interface Value {
   readonly datetime: string
 }
 
-export interface PriceByHour {
+export interface HourlyPrice {
   readonly price: number
+  readonly datetime: string
+  readonly timestamp: number
   readonly hour: number
+  readonly label: string
+  readonly rangeLabel: string
+  readonly occurrence?: 1 | 2
+}
+
+export interface PriceByHour extends HourlyPrice {
   readonly isMax: boolean
   readonly isMin: boolean
 }
 
 export interface BestWindow {
+  readonly startIndex: number
+  readonly endIndex: number
   readonly startHour: number
   readonly endHour: number
+  readonly rangeLabel: string
   readonly avgPrice: number
-  readonly hours: readonly number[]
+  readonly indices: readonly number[]
 }
 
 export interface SocialMedia {

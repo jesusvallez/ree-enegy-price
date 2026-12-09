@@ -1,8 +1,8 @@
+import type { HourlyPrice } from '~/@types'
 import {
-  formatHourRange,
+  findCurrentSlotIndex,
   formatPriceEurKwh,
   generateHourlyPriceData,
-  getCurrentHour,
   getTariffLabel,
   getTariffPeriod,
 } from '~/helpers'
@@ -10,7 +10,7 @@ import {
 export interface TableOptions {
   readonly todayPrices?: boolean
   readonly showAllHours?: boolean
-  readonly bestWindowHours?: readonly number[]
+  readonly bestWindowIndices?: readonly number[]
   readonly targetDate?: Date
 }
 
@@ -25,16 +25,20 @@ const createBadge = (label: string): HTMLSpanElement => {
 /**
  * Builds table row elements safely using DOM APIs (no innerHTML interpolation)
  */
-export const buildPriceTableFragment = (prices: readonly number[], options: TableOptions = {}): DocumentFragment => {
-  const { todayPrices = false, showAllHours = false, bestWindowHours = [], targetDate = new Date() } = options
-  const pricesByHour = generateHourlyPriceData(prices)
+export const buildPriceTableFragment = (
+  slots: readonly HourlyPrice[],
+  options: TableOptions = {},
+): DocumentFragment => {
+  const { todayPrices = false, showAllHours = false, bestWindowIndices = [], targetDate = new Date() } = options
+  const pricesByHour = generateHourlyPriceData(slots)
   const fragment = document.createDocumentFragment()
 
-  const currentHour = getCurrentHour()
-  const bestSet = new Set(bestWindowHours)
+  const currentSlotIndex = findCurrentSlotIndex(slots)
+  const bestSet = new Set(bestWindowIndices)
 
-  pricesByHour.forEach(({ price, hour, isMax, isMin }, index) => {
-    if (!showAllHours && hour < currentHour && todayPrices) return
+  pricesByHour.forEach((slot, index) => {
+    const { price, hour, isMax, isMin, rangeLabel } = slot
+    if (!showAllHours && index < currentSlotIndex && todayPrices) return
 
     const tr = document.createElement('tr')
     const nextEntry = pricesByHour[index + 1]
@@ -48,8 +52,8 @@ export const buildPriceTableFragment = (prices: readonly number[], options: Tabl
 
     const priceInkClass = isMax ? 'text-tariff-punta-ink' : isMin ? 'text-tariff-valle-ink' : 'text-tariff-llano-ink'
 
-    const isCurrent = hour === currentHour && todayPrices
-    const isInBestWindow = bestSet.has(hour)
+    const isCurrent = index === currentSlotIndex && todayPrices
+    const isInBestWindow = bestSet.has(index)
 
     if (isCurrent) {
       tr.setAttribute('aria-current', 'time')
@@ -65,7 +69,7 @@ export const buildPriceTableFragment = (prices: readonly number[], options: Tabl
     hourWrap.className = 'flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2'
     const hourText = document.createElement('span')
     hourText.className = 'whitespace-nowrap'
-    hourText.textContent = formatHourRange(hour, hour + 1)
+    hourText.textContent = rangeLabel
     hourWrap.append(hourText)
     if (isCurrent) {
       hourWrap.append(createBadge('Ahora'))

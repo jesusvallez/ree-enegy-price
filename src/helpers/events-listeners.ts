@@ -2,10 +2,9 @@ import type { ChartData, Colors, ThemeMode, WindowDuration } from '~/@types'
 import {
   addDaysToDateKey,
   findBestWindow,
-  formatHourRange,
+  findCurrentSlotIndex,
   formatHumanDate,
   formatPriceEurKwh,
-  getCurrentHour,
   getTariffLabel,
   getTariffPeriod,
   getTimezoneLabel,
@@ -114,23 +113,22 @@ export const updateSummaryAndWindow = (
   activeData: ChartData,
   state: Readonly<AppState>,
 ): readonly number[] => {
-  const prices = activeData.series
-  if (!prices.length) return []
+  const slots = activeData.pricesByHour
+  if (!slots.length) return []
 
   const tz = getTimezoneLabel()
   const isToday = state.selectedDateKey === state.todayKey
   const isTomorrow = state.selectedDateKey > state.todayKey
   const targetDate = parseDateKey(state.selectedDateKey) ?? new Date()
-  const currentHour = getCurrentHour()
+  const currentSlotIndex = findCurrentSlotIndex(slots)
 
-  const minPrice = Math.min(...prices)
-  const maxPrice = Math.max(...prices)
-  const minHour = prices.indexOf(minPrice)
-  const maxHour = prices.indexOf(maxPrice)
+  const minSlot = slots.reduce((best, slot) => (slot.price < best.price ? slot : best), slots[0]!)
+  const maxSlot = slots.reduce((best, slot) => (slot.price > best.price ? slot : best), slots[0]!)
 
-  const referenceHour = isToday ? Math.min(currentHour, prices.length - 1) : 0
-  const currentPrice = prices[referenceHour] ?? 0
-  const currentPeriod = getTariffPeriod(referenceHour, targetDate)
+  const referenceIndex = isToday ? currentSlotIndex : 0
+  const referenceSlot = slots[referenceIndex] ?? slots[0]!
+  const currentPrice = referenceSlot.price
+  const currentPeriod = getTariffPeriod(referenceSlot.hour, targetDate)
 
   if (elements.summaryCurrentLabel) {
     elements.summaryCurrentLabel.textContent = isToday ? 'Precio actual' : 'Primer tramo (00h)'
@@ -142,7 +140,7 @@ export const updateSummaryAndWindow = (
 
   if (elements.summaryCurrentMeta) {
     const dayPrefix = isToday ? '' : `${formatHumanDate(state.selectedDateKey)} `
-    const label = `${dayPrefix}${formatHourRange(referenceHour, referenceHour + 1)} ${tz}`
+    const label = `${dayPrefix}${referenceSlot.rangeLabel} ${tz}`
 
     const swatch = document.createElement('span')
     swatch.className = `tariff-swatch tariff-swatch--${currentPeriod}`
@@ -159,44 +157,46 @@ export const updateSummaryAndWindow = (
   }
 
   if (elements.summaryMinPrice) {
-    elements.summaryMinPrice.textContent = formatPriceEurKwh(minPrice)
+    elements.summaryMinPrice.textContent = formatPriceEurKwh(minSlot.price)
   }
   if (elements.summaryMinMeta) {
-    elements.summaryMinMeta.textContent = `${formatHourRange(minHour, minHour + 1)} ${tz}`
+    elements.summaryMinMeta.textContent = `${minSlot.rangeLabel} ${tz}`
   }
 
   if (elements.summaryMaxPrice) {
-    elements.summaryMaxPrice.textContent = formatPriceEurKwh(maxPrice)
+    elements.summaryMaxPrice.textContent = formatPriceEurKwh(maxSlot.price)
   }
   if (elements.summaryMaxMeta) {
-    elements.summaryMaxMeta.textContent = `${formatHourRange(maxHour, maxHour + 1)} ${tz}`
+    elements.summaryMaxMeta.textContent = `${maxSlot.rangeLabel} ${tz}`
   }
 
   if (elements.summaryAvgPrice) {
     elements.summaryAvgPrice.textContent = formatPriceEurKwh(activeData.avgPrice)
   }
   if (elements.summaryAvgMeta) {
+    const hoursLabel = `${slots.length} h`
     if (isToday) {
-      elements.summaryAvgMeta.textContent = 'Promedio hoy (24 h)'
+      elements.summaryAvgMeta.textContent = `Promedio hoy (${hoursLabel})`
     } else if (isTomorrow) {
-      elements.summaryAvgMeta.textContent = 'Promedio mañana (24 h)'
+      elements.summaryAvgMeta.textContent = `Promedio mañana (${hoursLabel})`
     } else {
-      elements.summaryAvgMeta.textContent = `Promedio ${formatHumanDate(state.selectedDateKey)}`
+      const dstSuffix = slots.length !== 24 ? ` (${hoursLabel})` : ''
+      elements.summaryAvgMeta.textContent = `Promedio ${formatHumanDate(state.selectedDateKey)}${dstSuffix}`
     }
   }
 
-  const startFrom = isToday ? currentHour : 0
-  const bestWindow = findBestWindow(prices, state.windowDuration, startFrom)
+  const startFromIndex = isToday ? currentSlotIndex : 0
+  const bestWindow = findBestWindow(slots, state.windowDuration, startFromIndex)
 
   if (bestWindow) {
     if (elements.bestWindowRange) {
-      elements.bestWindowRange.textContent = `${formatHourRange(bestWindow.startHour, bestWindow.endHour)} ${tz}`
+      elements.bestWindowRange.textContent = `${bestWindow.rangeLabel} ${tz}`
     }
     if (elements.bestWindowPrice) {
       elements.bestWindowPrice.textContent = `${formatPriceEurKwh(bestWindow.avgPrice)} media`
     }
 
-    return bestWindow.hours
+    return bestWindow.indices
   }
 
   return []
@@ -206,19 +206,21 @@ const renderTableOnly = (
   elements: AppElements,
   activeData: ChartData,
   state: Readonly<AppState>,
-  bestWindowHours: readonly number[],
+  bestWindowIndices: readonly number[],
 ): void => {
   const isToday = state.selectedDateKey === state.todayKey
+  const totalHours = activeData.pricesByHour.length
 
   if (elements.allHoursToggle) {
     elements.allHoursToggle.disabled = !isToday
+    elements.allHoursToggle.textContent = state.showAllHours ? 'Ver desde hora actual' : `Ver las ${totalHours} horas`
   }
 
   if (elements.table) {
-    const fragment = buildPriceTableFragment(activeData.series, {
+    const fragment = buildPriceTableFragment(activeData.pricesByHour, {
       todayPrices: isToday,
       showAllHours: isToday ? state.showAllHours : true,
-      bestWindowHours,
+      bestWindowIndices,
       targetDate: parseDateKey(state.selectedDateKey) ?? new Date(),
     })
     elements.table.replaceChildren(fragment)
@@ -230,7 +232,12 @@ const renderChartOnly = (chart: ApexCharts, activeData: ChartData, isToday: bool
   chart.updateOptions(config)
   chart.clearAnnotations()
 
-  const { xAxis, yAxis } = generateAnnotations({ avgPrice: activeData.avgPrice, colors })
+  const currentSlot = activeData.pricesByHour[findCurrentSlotIndex(activeData.pricesByHour)]
+  const { xAxis, yAxis } = generateAnnotations({
+    avgPrice: activeData.avgPrice,
+    colors,
+    currentSlotLabel: currentSlot?.label,
+  })
   if (isToday) {
     chart.addXaxisAnnotation(xAxis)
   }
@@ -371,15 +378,12 @@ export const bindAppEvents = (
     )
   })
 
-  // Toggle all 24h vs remaining hours in table — updates table only (instant, no chart flicker)
+  // Toggle all hours vs remaining hours in table — updates table only (instant, no chart flicker)
   elements.allHoursToggle?.addEventListener(
     'click',
     () => {
       state.showAllHours = !state.showAllHours
       elements.allHoursToggle?.setAttribute('aria-pressed', String(state.showAllHours))
-      if (elements.allHoursToggle) {
-        elements.allHoursToggle.textContent = state.showAllHours ? 'Ver desde hora actual' : 'Ver las 24 horas'
-      }
       refreshTableAndSummary()
     },
     { signal },

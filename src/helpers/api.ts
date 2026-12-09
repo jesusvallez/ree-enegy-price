@@ -1,4 +1,4 @@
-import type { FetchResult, Included, REE, Value } from '~/@types'
+import type { FetchResult, HourlyPrice, Included, REE, Value } from '~/@types'
 import { extractPricesForDate, generateURL, generateURLForRange } from '~/helpers'
 
 const REQUEST_TIMEOUT_MS = 10_000
@@ -61,7 +61,7 @@ export const fetchREEPrices = (signal?: AbortSignal): Promise<FetchResult<REE>> 
 export const fetchREEPricesForDate = async (
   dateKey: string,
   signal?: AbortSignal,
-): Promise<FetchResult<readonly number[]>> => {
+): Promise<FetchResult<readonly HourlyPrice[]>> => {
   const result = await fetchREEFromURL(generateURLForRange(dateKey, dateKey), signal)
   if (!result.ok) return result
 

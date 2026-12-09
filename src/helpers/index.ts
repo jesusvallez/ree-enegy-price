@@ -1,4 +1,13 @@
-import type { BestWindow, Included, PriceByHour, REE, TariffPeriod, ThemeMode, WindowDuration } from '~/@types'
+import type {
+  BestWindow,
+  HourlyPrice,
+  Included,
+  PriceByHour,
+  REE,
+  TariffPeriod,
+  ThemeMode,
+  WindowDuration,
+} from '~/@types'
 
 const INTERVAL = 20
 const NUM_HIGHLIGHT = 4
@@ -144,28 +153,57 @@ export const getTariffPeriod = (hour: number, date = new Date()): TariffPeriod =
  */
 export const getTariffLabel = (period: TariffPeriod): string => TARIFF_LABELS[period]
 
+const ONE_HOUR_MS = 3_600_000
+
 /**
- * Finds the cheapest consecutive N-hour window starting from `startFromHour`
+ * Formats a consecutive slot range like "14:00 - 16:00" or "02:00 (2.ª) - 03:00"
+ */
+export const formatSlotWindowRange = (startSlot: HourlyPrice, endSlot: HourlyPrice): string => {
+  const start = String(startSlot.hour).padStart(2, '0')
+  const end = String(endSlot.hour + 1).padStart(2, '0')
+  const startSuffix = startSlot.occurrence ? ` (${startSlot.occurrence}.ª)` : ''
+  const endSuffix = endSlot.occurrence && startSlot !== endSlot ? ` (${endSlot.occurrence}.ª)` : ''
+
+  return `${start}:00${startSuffix} - ${end}:00${endSuffix}`
+}
+
+/**
+ * Finds the active slot index for a given timestamp (handles 23h and 25h DST days accurately)
+ */
+export const findCurrentSlotIndex = (slots: readonly HourlyPrice[], nowMs = Date.now()): number => {
+  if (!slots.length) return 0
+
+  const exactIndex = slots.findIndex((slot) => nowMs >= slot.timestamp && nowMs < slot.timestamp + ONE_HOUR_MS)
+  if (exactIndex !== -1) return exactIndex
+
+  const currentHour = new Date(nowMs).getHours()
+  const hourIndex = slots.findIndex((slot) => slot.hour === currentHour)
+
+  return hourIndex !== -1 ? hourIndex : 0
+}
+
+/**
+ * Finds the cheapest consecutive N-hour window starting from `startFromIndex`
  */
 export const findBestWindow = (
-  prices: readonly number[],
+  slots: readonly HourlyPrice[],
   durationHours: WindowDuration,
-  startFromHour = 0,
+  startFromIndex = 0,
 ): BestWindow | null => {
-  if (!prices.length) return null
+  if (!slots.length) return null
 
-  const safeStart = Math.max(0, Math.min(startFromHour, prices.length - 1))
-  const effectiveDuration = Math.min(durationHours, prices.length - safeStart)
+  const safeStart = Math.max(0, Math.min(startFromIndex, slots.length - 1))
+  const effectiveDuration = Math.min(durationHours, slots.length - safeStart)
 
   if (effectiveDuration < 1) return null
 
   let bestStart = safeStart
   let bestAvg = Number.POSITIVE_INFINITY
 
-  for (let i = safeStart; i <= prices.length - effectiveDuration; i++) {
+  for (let i = safeStart; i <= slots.length - effectiveDuration; i++) {
     let sum = 0
     for (let j = 0; j < effectiveDuration; j++) {
-      sum += prices[i + j] ?? 0
+      sum += slots[i + j]?.price ?? 0
     }
     const avg = sum / effectiveDuration
     if (avg < bestAvg) {
@@ -174,13 +212,21 @@ export const findBestWindow = (
     }
   }
 
-  const hours = Array.from({ length: effectiveDuration }, (_, idx) => bestStart + idx)
+  const bestEnd = bestStart + effectiveDuration - 1
+  const startSlot = slots[bestStart]
+  const endSlot = slots[bestEnd]
+  if (!startSlot || !endSlot) return null
+
+  const indices = Array.from({ length: effectiveDuration }, (_, idx) => bestStart + idx)
 
   return {
-    startHour: bestStart,
-    endHour: bestStart + effectiveDuration,
+    startIndex: bestStart,
+    endIndex: bestEnd,
+    startHour: startSlot.hour,
+    endHour: endSlot.hour + 1,
+    rangeLabel: formatSlotWindowRange(startSlot, endSlot),
     avgPrice: bestAvg,
-    hours,
+    indices,
   }
 }
 
@@ -200,38 +246,85 @@ const getDateRange = (): { readonly startDate: string; readonly endDate: string 
 /**
  * Generates hourly data with maximum and minimum values
  */
-export const generateHourlyPriceData = (prices: readonly number[]): PriceByHour[] => {
-  if (!prices.length) return []
+export const generateHourlyPriceData = (slots: readonly HourlyPrice[]): PriceByHour[] => {
+  if (!slots.length) return []
 
-  const sortedPrices = [...prices].sort((a, b) => a - b)
+  const sortedPrices = slots.map(({ price }) => price).sort((a, b) => a - b)
   const minValues = sortedPrices.slice(0, NUM_HIGHLIGHT)
   const maxValues = sortedPrices.slice(-NUM_HIGHLIGHT)
 
-  return prices.map<PriceByHour>((price, hour) => ({
-    price,
-    hour,
-    isMax: maxValues.includes(price),
-    isMin: minValues.includes(price),
+  return slots.map<PriceByHour>((slot) => ({
+    ...slot,
+    isMax: maxValues.includes(slot.price),
+    isMin: minValues.includes(slot.price),
   }))
 }
 
 /**
- * Extracts prices for a given YYYY-MM-DD key
+ * Extracts hourly price slots for a given YYYY-MM-DD key (preserving real hours on 23h and 25h DST days)
  */
-export const extractPricesForDate = (dateKey: string, data: REE): number[] => {
+export const extractPricesForDate = (dateKey: string, data: REE): HourlyPrice[] => {
   const pricesData: Included | undefined = data.included.find((item) => item.type === 'PVPC')
+  if (!pricesData) return []
 
-  return (
-    pricesData?.attributes.values
-      .filter(({ datetime }) => formatDate(new Date(datetime)) === dateKey)
-      .map(({ value }) => value) ?? []
-  )
+  const matching = pricesData.attributes.values
+    .map((entry) => {
+      const date = new Date(entry.datetime)
+      return {
+        price: entry.value,
+        datetime: entry.datetime,
+        timestamp: date.getTime(),
+        dateKey: formatDate(date),
+        hour: date.getHours(),
+      }
+    })
+    .filter((entry) => !Number.isNaN(entry.timestamp) && entry.dateKey === dateKey)
+    .sort((a, b) => a.timestamp - b.timestamp)
+
+  const hourCounts = new Map<number, number>()
+  for (const entry of matching) {
+    hourCounts.set(entry.hour, (hourCounts.get(entry.hour) ?? 0) + 1)
+  }
+
+  const seenCounts = new Map<number, number>()
+
+  return matching.map<HourlyPrice>(({ price, datetime, timestamp, hour }) => {
+    const paddedHour = String(hour).padStart(2, '0')
+    const baseRange = formatHourRange(hour, hour + 1)
+    const isRepeated = (hourCounts.get(hour) ?? 0) > 1
+
+    if (isRepeated) {
+      const count = (seenCounts.get(hour) ?? 0) + 1
+      seenCounts.set(hour, count)
+      const occurrence: 1 | 2 = count === 1 ? 1 : 2
+      const superscript = occurrence === 1 ? '¹' : '²'
+
+      return {
+        price,
+        datetime,
+        timestamp,
+        hour,
+        label: `${paddedHour}h${superscript}`,
+        rangeLabel: `${baseRange} (${occurrence}.ª)`,
+        occurrence,
+      }
+    }
+
+    return {
+      price,
+      datetime,
+      timestamp,
+      hour,
+      label: `${paddedHour}h`,
+      rangeLabel: baseRange,
+    }
+  })
 }
 
 /**
  * Extracts current and tomorrow's prices from REE data
  */
-export const getPrices = (data: REE): { readonly prices: number[]; readonly tomorrowPrices: number[] } => {
+export const getPrices = (data: REE): { readonly prices: HourlyPrice[]; readonly tomorrowPrices: HourlyPrice[] } => {
   const todayKey = getTodayKey()
   const tomorrowKey = addDaysToDateKey(todayKey, 1)
 

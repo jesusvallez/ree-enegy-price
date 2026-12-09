@@ -1,10 +1,10 @@
 import type { ApexOptions } from 'apexcharts'
 
-import type { ChartData, Colors } from '~/@types'
+import type { ChartData, Colors, HourlyPrice } from '~/@types'
 import { adjustMinMax, generateHourlyPriceData, getCurrentHour, getTickAmount } from '~/helpers'
 
-export const generateChartData = (prices: readonly number[]): ChartData => {
-  if (!prices.length) {
+export const generateChartData = (slots: readonly HourlyPrice[]): ChartData => {
+  if (!slots.length) {
     return {
       pricesByHour: [],
       series: [],
@@ -16,13 +16,13 @@ export const generateChartData = (prices: readonly number[]): ChartData => {
     }
   }
 
-  const pricesByHour = generateHourlyPriceData(prices)
+  const pricesByHour = generateHourlyPriceData(slots)
   const series = pricesByHour.map(({ price }) => price)
-  const categories = pricesByHour.map(({ hour }) => `${String(hour).padStart(2, '0')}h`)
+  const categories = pricesByHour.map(({ label }) => label)
 
-  const maxPrice = Math.max(...prices)
-  const minPrice = Math.min(...prices)
-  const avgPrice = prices.reduce((acc, price) => acc + price, 0) / prices.length
+  const maxPrice = Math.max(...series)
+  const minPrice = Math.min(...series)
+  const avgPrice = series.reduce((acc, price) => acc + price, 0) / series.length
 
   const { min, max } = adjustMinMax(minPrice, maxPrice)
   const tick = getTickAmount(min, max)
@@ -232,15 +232,17 @@ export interface ChartAnnotations {
 export const generateAnnotations = ({
   colors,
   avgPrice,
+  currentSlotLabel,
 }: {
   readonly colors: Colors
   readonly avgPrice: ChartData['avgPrice']
+  readonly currentSlotLabel?: string
 }): ChartAnnotations => {
   const { annotationsColor, currentHourBgColor, textColor } = colors
 
   const xAxis: ChartXAxisAnnotation = {
     id: 'current-hour',
-    x: `${String(getCurrentHour()).padStart(2, '0')}h`,
+    x: currentSlotLabel ?? `${String(getCurrentHour()).padStart(2, '0')}h`,
     borderColor: annotationsColor,
     strokeDashArray: 0,
     label: {
